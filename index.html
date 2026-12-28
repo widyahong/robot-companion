@@ -1,0 +1,2551 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Eyelyn - Robot Companion</title>
+<!--
+================================================================================
+EYELYN: a single-file animated robot face (vanilla HTML, CSS and JavaScript)
+================================================================================
+
+LICENSE
+
+  MIT License
+
+  Copyright (c) 2026 widyahong
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+  associated documentation files (the "Software"), to deal in the Software without restriction,
+  including without limitation the rights to use, copy, modify, merge, publish, distribute,
+  sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all copies or
+  substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+  NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+  NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+  DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
+  OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+WHAT IT IS
+  Two flat white eyes on a black screen that react to everything the browser can sense
+  without asking for any permission (exceptions: iOS shows a single prompt before it shares
+  motion sensor data, see MOTION below, and the optional Mic and Cam buttons ask for the microphone and camera,
+  see MICROPHONE and CAMERA below). It is meant to run full screen on a phone, tablet or
+  monitor, and later to drive an ESP32 (one motor that turns the head) through the face
+  hook described under HARDWARE HOOK.
+
+FILES AND DEPENDENCIES
+  This one file only: no build step, no libraries, no web fonts, no images, no network calls.
+  Anything that would need a second file (web app manifest, service worker, icons) is left
+  out on purpose. That also means the "app installed" event is not used, because browsers
+  only fire it for pages that ship a manifest.
+
+DEBUG PANEL
+  Use the Debug button in the menu (Start on a gamepad also toggles it). It lists every signal the face reads. Rows are laid
+  out in up to four columns and the whole panel is scaled down to fit the screen, so nothing
+  is cut off, even on a phone in landscape or when the face is rotated.
+
+CONTROLS
+  Keyboard (the page owns the keys: no scrolling, find-as-you-type or history keys; browser
+  shortcuts with Ctrl, Alt or Cmd and the F keys still work)
+    Escape: open or close the menu (it has a button for everything and every expression)
+    Arrow keys: the eyes look that way while held       Enter: the eyes nod
+    Hold Space: a palm on the screen (eyes close, wow when released)
+    Caps Lock on: wow, off: curious. Backspace 5 times in 2 s: confused.
+    Typing (6 keys within 3 seconds) makes the eyes squint with focus.
+    There are no letter or digit shortcuts: everything else is in the menu.
+  Mouse
+    Move: the eyes follow. Click: wow. Hold 0.7 s: happy. 5 clicks within 2.5 s: dizzy.
+    Exactly two quick clicks: fullscreen (a burst of three or more never toggles it).
+    Wiggle left and right (6 direction reversals in 1 s) or move very fast: dizzy.
+    Cursor leaves the window: the eyes look where it went; it comes back: wow and a look at it.
+    Wheel: the eyes look up or down. Ctrl+wheel or trackpad pinch: wow (out) or squint (in).
+    Right click: menu (Shift + right click still shows the browser menu, for developers).
+    Middle click: wink. Back or forward button: a glance that way.
+  Touch
+    Tap, hold and double tap work as with the mouse. Swipe: the eyes look in that direction.
+    Two-finger twist (about 35 degrees): rotate the face 90 degrees, one step per gesture.
+    Two-finger pinch out: wow. Pinch in: squint. Pressing a pen hard (above PRESS_SQUINT): squint; fingers are ignored.
+    Two-finger tap (quick, no pinch or twist): menu. More than two fingers are ignored.
+    Tap an eye: it winces (wink). Three quick taps: ticklish (happy and shaking).
+    Three slow steady taps: annoyed. A palm on the screen: the eyes close,
+    lifting it: wow (peekaboo; contact size needs PALM_PX). A leaning pen: the eyes look that way.
+  Gamepad
+    Sticks move the eyes. Buttons 0 to 7 (A B X Y LB RB LT RT): happy, sad, wink, wow,
+    curious, confused, squint, dizzy. Start (button 9): debug panel.
+
+EXPRESSIONS (face.expressions)
+  neutral   round eyes
+  happy     lower lids rise, eyes curve upward
+  sad       upper lids tilt down
+  sleepy    upper lids half closed
+  sleep     almost closed, a thin line
+  wow       eyes 15 percent bigger
+  curious   left eye bigger, right eye smaller
+  confused  left eye bigger, right upper lid half closed and tilted
+  curiousR, confusedR  the same two looks mirrored; setExp picks the mirror half of the time
+  nod       round eyes that nod twice (a motion, like dizzy); Enter does it too
+  wink      left eye closed, right eye slightly squeezed
+  dizzy     upper lids slightly lowered, the eyes circle around while it lasts
+  focus     upper lids lowered and tilted (typing)
+  tired     upper lids droopy and tilted, eyes slightly smaller
+  squint    upper and lower lids both close in
+  scared    eyes 30 percent bigger
+  winkR     right eye closed, left eye slightly squeezed (poke the right eye)
+  annoyed   upper lids flat and tilted
+
+RESTING MOOD (first match wins; events below temporarily override it)
+  tab hidden or idle over 10 min => sleep       idle over 3 min => sleepy
+  device upside down => dizzy                   typing => focus
+  offline or 2G => confused
+  lag (under 20 fps for 3 s, event loop lag, memory over 85 percent) or storage over 90 percent => tired
+  battery under 15 percent and not charging => sad       under 30 percent => sleepy
+  night (23:00 to 05:00) or Monday morning, after 20 s idle => sleepy
+  otherwise neutral
+
+EVENT REACTIONS
+  Time and calendar
+    Hour changes => wink. Special dates (SPECIAL list, Eid al-Fitr, Eid al-Adha) and Friday
+    evening => occasional happy or wink. Full moon at night => looks up at the sky.
+    Start up: happy in the morning, on a special date, after a day away or on a visit streak
+    of 7, 30, 100 or 365 days; otherwise wow. Moon phase and Hijri date are computed locally.
+  Page and window
+    Tab visible => wow then happy. Page restored from cache => happy. Page resumed => wow.
+    Window focus => wow, blur => curious. Fullscreen change => wow. Dragging a window edge => wow.
+    Orientation change => wow and a random look. Window moved => the eyes lag behind it;
+    thrown around fast => dizzy. Browser zoom or move to another monitor => wow.
+    Display mode change => wow.
+    Computer wakes from sleep while the tab is visible => sleepy, then wow.
+    Another Eyelyn tab opens => curious (the new tab winks) and both look to the side. It closes => sad.
+  Network and battery
+    Offline => confused, back online => happy. Connection type changes => curious.
+    Charger plugged in => happy, unplugged => curious, battery reaches 100 percent => happy.
+  Preferences
+    Dark theme => happy, light theme => squint. More contrast or forced colors => squint.
+    Reduced data => curious. Mouse connected => wow, removed => sad.
+    Language, time zone or audio and video device list changes => curious.
+    Reduced motion switches off spinning and random glancing.
+  Motion (phones and tablets; iOS asks once for permission after the first tap)
+    Shake => dizzy. Free fall => scared. Upside down for 0.6 s => dizzy, upright again => happy.
+    Picked up (lying still, then lifted) => wow. Rocked side to side 4 times => happy.
+    Every one of these, and any clear tilt change (shown as 'tilt' in last event), counts as activity: it wakes Eyelyn and resets the idle timer.
+    Tilt => the eyes slide toward the low side. All of this is measured relative to the face, so
+    a device mounted upside down with the face rotated 180 degrees counts as upright.
+    Compass (Android Chrome): lying flat, the eyes keep pointing north while the device turns.
+  Files and gamepad
+    Copy => wink, paste => wow. Dropped files are ignored and never open in the tab.
+    Gamepad connected => wow, disconnected => sad.
+
+OUTPUT (all off by default, each with its own button in the menu; needs one tap or key press first)
+  Beeps (Web Audio) on wow, happy, sad, scared, dizzy, wink, curious, confused (see SFX).
+  Haptics (its own switch, Android Chrome vibration and gamepad rumble; iPhones and desktops have
+  none): a short pattern per expression (see HAP): wow, scared, dizzy, annoyed, confused, curious,
+  wink, sad, nod. Happy purrs like a cat: 25 cycles a second that swell and fade with a slow
+  breath. Holding a finger on the screen (petting) purrs for as long as it is held, up to 30 s.
+  A tickle gives quick little buzzes and a poke on an eye one tick. ?haptics=1 switches it on.
+  Sound events (made from oscillators and filtered noise, no files, and only with Sound on): a yawn, sneeze and
+  stretch, a poke and a tickle, a purr that is heard while it is petted, the clap, snap, applause and bang heard by
+  the microphone, the camera clicking on and off, lights off and on, peekaboo, somebody arriving, the menu
+  opening, the hour chime and the battery. An event sound replaces the expression beep that would play at the
+  same moment. The expression beeps themselves are unchanged.
+  Captions (short text under the eyes, ?captions=0 switches them off): hour chime, battery low, battery full,
+  waking from sleep.
+
+SETTINGS
+  Constants at the top of the script: IDLE_SLEEPY, IDLE_SLEEP, TYPING_KEYS, FAST_PX,
+  WIGGLE_MIN_PX, WIGGLE_REVERSALS, WIGGLE_WINDOW, WAKE_GAP, TWIST_RAD,
+  LOW_FPS, TILT_DEADZONE, TILT_SIGN, PALM_PX, PRESS_SQUINT, MIC_SENS, MIC_ONSET_DB, MIC_VOICE_DB, CAM_CALM_MS, MIC_SWAP, CAM_SWAP, MENU_HIDE_MS, INFO_MS, INFO_DELAY, STORAGE_FULL, LOOP_LAG_MS, SPECIAL (add your own dates).
+  If the eyes slide the wrong way when you tilt the device, flip TILT_SIGN.
+
+SLEEP INFO SCREEN
+  After IDLE_SLEEP seconds (plus INFO_DELAY) the eyes fade out and the center of the screen shows
+  the time, date, Hijri date, season, moon phase, special day, battery and network, in dim gray.
+  It drifts a few pixels every minute so no pixel stays lit (burn-in protection). Any input wakes
+  the face. The Info button in the menu shows it for INFO_MS on request.
+
+MICROPHONE (optional, off by default)
+  Only the Mic button in the menu asks for it, never automatically, and it is off again after a
+  reload. Nothing is recorded, stored, played back or sent, and the signal never reaches the
+  speakers. Only how strong three frequency bands are is read, 40 times a second:
+    low 50-200 Hz (wind, blowing, bumps), voice 300-3000 Hz, high-mid 2000-6000 Hz (clap, snap).
+  Everything is measured in dB above the background of each band, so it does not depend on how loud
+  or how good the microphone is. A band's background falls quickly and rises only very slowly
+  (about 25 s): a fan switched on is learned, a voice is not. The first second only learns it.
+  Clap or finger snap: the high-mid band jumps by MIC_ONSET_DB (14 dB) or more within one 25 ms
+  step and is back down by at least 8 dB 0.1 s later. A clap or snap does that. The 's' of a word grows
+  more slowly, speech, music and rubbing do not die away, and a finger on the screen or a blow is mostly
+  low frequencies, so none of those count (while someone talks, a 12 dB bigger jump is needed). The panel
+  says why a jump was ignored. Mostly high frequencies = snap, broader = clap. 1 clap = wow, 2 claps =
+  happy, 4 within 2.5 s = applause with confetti, a very loud bang (42 dB) = startled.
+  Voice: the voice band is at least MIC_VOICE_DB (7 dB) above the background in at least 45% of the
+  last 1.5 s, it varies (speech does, a steady fan does not) and it is not mostly low frequency
+  (that is wind). After 0.8 s = curious, and it stays awake while someone talks.
+  Very loud (48 dB) for 1.5 s = squint. A stereo microphone makes the eyes glance toward the louder side.
+  The panel shows the three levels, the voice measure and the last event with its numbers, so the
+  limits can be tuned: ?micdb=6 adds 6 dB to every level (more sensitive), ?miconset=, ?micvoice=.
+  Browser filters (echo cancelling, noise suppression, automatic gain, voice isolation) are asked to
+  be off. The panel shows whether one was forced on anyway. Stereo needs a device that really gives
+  two channels; ?micswap=1 swaps left and right. Needs https, localhost or a local file. The
+  browser shows its own microphone indicator while it is on. face.mic(true or false) too.
+
+GETTING USED TO THINGS (microphone and camera)
+  The more often the same kind of sound or movement comes, the less it cares. Every kind (clap, voice,
+  bang, too loud, light change, person arrived) has a level that grows with each reaction and falls by 1 every
+  30 seconds. Below 1 the reaction is full. From 1 it is soft: half as long, no emoji, caption or sound.
+  From 2.5 it ignores it and does not even wake up. After some quiet it reacts fully again. A calm
+  personality gets used to things faster, a lively one slower. The debug screen shows the levels (used to).
+
+CAMERA (optional, off by default)
+  Only the Cam button in the menu asks for it, never automatically, and it is off again after a
+  reload. It is a motion and light sensor: every frame is shrunk, read as numbers and thrown away.
+  Nothing is shown, recorded, stored or sent, and the video element stays hidden. Movement in front
+  of it: the eyes follow it. Someone arriving
+  (30 quiet seconds, then movement over at least 4% of the picture that keeps going for 0.6 s, and not more
+  than once a minute): a greeting, and it wakes up. Suddenly dark: sleepy. Suddenly bright:
+  squint. A hand over the camera and away again within 6 seconds: peekaboo. The image is mirrored
+  like a mirror, so someone to your right makes the eyes look to the right of the screen
+  (?camswap=1 flips it). Needs https, localhost or a local file; the browser shows its own camera
+  indicator while it is on. face.cam(true or false) too.
+  Saving power: nothing is analysed while the page is hidden. Pictures are compared with one at least 0.3 s old.
+  About 8 frames a second are analysed. Tuning: ?camdiff=25 (how much a pixel must change, 0-255),
+  ?cammotion=2 (percent of the picture that must move), ?camdark=0.35 (lights off below this share
+  of the usual brightness), ?camlight=2.5 (lights on above this many times the usual brightness),
+  ?camcalm=30 (seconds of quiet before somebody counts as arriving).
+
+DAYDREAM
+  Every 30 to 90 seconds, when it is calm, the eyes glance at a corner and an emoji appears there:
+  a thought from the situation (coffee in the morning, a meal at noon, a moon at night, the
+  season, a special day, low battery, weak network) or a general one. face.daydream() previews it.
+
+COMPANION GRAPHICS (emoji, all brief, nothing stays on screen)
+  Emoji appear next to the eyes with an expression and fade away. They are not tied to one look:
+  each expression has a pool and one is picked at random (sleepy: Zzz, sleeping face or moon;
+  confused: ?, thinking face or thought bubble; scared: !, screaming face, sweat; sad: tear,
+  rain cloud or broken heart; happy: sparkles, hearts, star, notes, blossom; also wink, annoyed,
+  dizzy). Events add their own: the hour (alarm clock), battery full, charger plugged in. Snow
+  (winter), leaves (autumn) and confetti (special days, first day of a season) fall for a few
+  seconds. Emoji are drawn by the system font, so they look different on each device and are
+  colored on purpose. Reduced motion switches
+  all of it off. Edit FX_LIST and RAIN to change the pools.
+
+SEASONS
+  Always on, never tied to a region: the season follows the calendar month (Dec-Feb winter, Mar-May
+  spring, Jun-Aug summer, Sep-Nov autumn). ?season=s flips it for the southern hemisphere, ?season=none turns it off. First day of a season: happy or wink. Now and then: hot
+  summer afternoon = tired, winter = shivering squint, spring = happy, autumn = sleepy.
+
+PARITY (everything on a keyboard has a touch way and the other way round)
+  Menu: Escape or right click / two-finger tap.   Sound, haptics, debug, info, rotate,
+  fullscreen and every expression: buttons in the menu.   Rotate: also two-finger twist.
+  Fullscreen: also double tap (it only enters; leave with the menu button).   Palm on screen: hold Space / palm.   Pinch: Ctrl+wheel or trackpad
+  pinch / two-finger pinch.   Look around: arrows and wheel / swipe and tilt.
+
+MENU
+  Opens with Escape, a right click or a two-finger tap. It has Sound, Haptics, Mic, Cam, Fullscreen, Rotate
+  left and right, Info, Debug, Close, and one button for every expression. At the top it shows the name,
+  a plain description and the license line. This is the way to reach
+  rotation and every expression on a touch screen. It is the first thing you see: it opens at start
+  and the greeting plays when it closes. While it is open it blocks the face: nothing reacts, no
+  emoji or captions appear and the eyes stay still. It closes by itself after MENU_HIDE_MS (15 s,
+  ?menu=seconds), with Escape, or with a tap on the empty background.
+
+URL PARAMETERS (all optional, for example index.html?debug=1&sound=0)
+  debug=1  captions=0  sound=0|1  haptics=1  menu  micdb  miconset  micvoice  micswap=1  camswap=1  camdiff  cammotion  camdark  camlight  camcalm  rotate=0..3  season=s|none  infodelay  idle  sleep  typing  fast  press  wake  fps
+  deadzone  tilt=-1|1  palm  (they override the constants of the same name)
+
+NOT INCLUDED ON PURPOSE
+  A separate Escape reaction (Escape only closes the menu).
+
+MEMORY (what Eyelyn slowly learns, all local, nothing is sent)
+  The hour of every visit: when you show up at your usual time it says 'Right on time', very late at
+  night 'Up late today?', after 2 days away 'Missed you', after a week 'Long time no see'.
+  Pets (every hold), time together (minutes the page was visible) and days since the first meeting:
+  each milestone (1/10/50/100 hours, 10/50/100/500 pets, 1 week, 1 month, 100 days) is said once,
+  when it is calm. On the day you first met, every year: 'N years together' with confetti.
+  It also changes the reactions, not only captions: bond (0 strangers to 1 friends, from days together
+  and pets) makes petting purr sooner (0.7 s down to 0.45 s), a hold shows a heart for friends, and a return after 3 days makes friends sad first, then happy.
+  At your usual hours it stays awake 1.5 times longer before getting sleepy, at hours you never show up
+  it dozes off sooner (0.6 times).
+  Emoji come from the data too: streak (fire, trophy), pets, time together, days together, your usual
+  hour, the weekday, bond, how long you were away and your favorite expression each add their own emoji
+  (see memEmoji). The closer you are, the more of the emoji come from this and not from the random pools.
+  Mood (-1 to 1) rises with petting and visits and falls with repeated taps that annoy it or make it dizzy, a shake
+  and long absences (loud noises do not change it), and
+  drifts back to a mild 0.2 with a half-life of 6 hours. When it is cheerful it often shows happy on its
+  own and its emoji get brighter, when it is gloomy it shows sad or tired and rain clouds appear.
+  Personality: after 30 inputs, if one kind clearly leads (45 percent or more), it leans that way. Touch and
+  clicks: warm (more hearts, happy more often). Voice, motion and camera: lively (wow, wink, party emoji).
+  Keyboard: calm (it often just keeps looking, coffee and book emoji).
+  Every change of the mood of 0.03 or more shows a green up arrow or a red down arrow and the number in the top left corner.
+  Save memory (menu) downloads everything above as eyelyn-memory.json, Load memory reads such a file back,
+  for example on another device. Only known fields with sane values are accepted, nothing is sent anywhere.
+  Dreams: while it sleeps, now and then an emoji of what you do most often floats up. face.dream() previews one.
+  The Info screen and the debug screen show it. The menu button Forget me (tap twice) erases it all.
+
+STORAGE (localStorage, all optional)
+  evelyn.memory     everything it learned: visit count and day streak, first meeting, visit hours, pets,
+                    minutes together, favorite expressions, milestones already said
+  evelyn.party      the day of the last special day celebration (so it happens once a day)
+  evelyn.rotation   current manual rotation (0 to 3 quarter turns)
+  evelyn.prefs      sound and haptics switches (all keys start with the codename prefix evelyn.)
+
+HARDWARE HOOK (for the ESP32 later)
+  Every change of the face goes through face.onChange(callback). Events:
+    {type:'expr', expr:'happy'}    a new expression
+    {type:'look', x:-0.3, y:0.1}   gaze in face coordinates, -1 to 1, at most every 60 ms
+    {type:'rotate', deg:90}        the face was rotated
+  Other helpers on window.face: daydream(), dream(), set(name, ms), look(x, y), rotate(1 or -1), setPref(name, bool), menu(bool),
+  expressions, prefs, state.
+  Web Serial sketch (needs a click and the user picks the port; not built in yet):
+    const port = await navigator.serial.requestPort();
+    await port.open({baudRate: 115200});
+    const w = port.writable.getWriter(), enc = new TextEncoder();
+    face.onChange(ev => w.write(enc.encode(JSON.stringify(ev) + '\n')));
+
+NOT INCLUDED ON PURPOSE
+  Needs a permission: camera and face tracking, microphone, location and weather, ambient
+  light sensor, idle detection, notifications.
+  Needs another file or a library: PWA manifest, service worker, offline cache, face tracking models.
+
+BROWSER SUPPORT NOTES
+  The debug screen's motion line shows the sensor state, the browser permission and whether the page is secure.
+  Open it over https, from localhost, or as a local file: motion sensors, battery, wake lock and
+  gamepad are switched off by browsers on plain http pages. Fullscreen, sound and vibration
+  need a user gesture (a tap or key press) but never show a prompt. iPhone Safari has no fullscreen
+  for web pages (iPad does); add the page to the home screen instead.
+  Battery, network type, memory and device RAM are Chromium only. Motion sensors need a phone or
+  tablet. Other tabs are detected through BroadcastChannel, which may not work from file://.
+  Anything unsupported is skipped silently; nothing throws.
+================================================================================
+-->
+
+<style>
+/* --W/--H = the face area (swapped when rotated sideways); --turn = manual rotation */
+:root{--W:100vw;--H:100vh;--turn:0deg;--R:min(calc(var(--W)*.94),calc(var(--H)*1.65))}
+:root.sideways{--W:100vh;--H:100vw}
+@supports (height:1dvh){
+  :root{--H:100dvh}
+  :root.sideways{--W:100dvh;--H:100vw}
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+body.hide-cursor{cursor:none}
+
+.stage{position:fixed;left:50%;top:50%;width:var(--W);height:var(--H);display:grid;place-items:center;background:#000;
+  transform:translate(-50%,-50%) rotate(var(--turn))}
+
+/* Eye pair: total width ~94% of the screen width, but never taller than the screen. */
+.eyes{display:flex;align-items:center;gap:calc(var(--R)*.1);translate:var(--bx,0) var(--by,0);
+  transform:translate(calc(var(--nx,0)*var(--R)*.05),calc(var(--ny,0)*var(--R)*.04));
+  transition:transform .3s cubic-bezier(.2,.8,.2,1),opacity .6s ease}
+.eye{position:relative;width:calc(var(--R)*.42);height:calc(var(--R)*.546);
+  border-radius:45%;background:#fff;
+  transform:scale(var(--sc,1));transition:transform .25s ease}
+.eye.l{--s:1}
+.eye.r{--s:-1}
+
+/* Black eyelids match the background, so overflow:hidden is not needed.
+   (Clipping on rounded corners leaves a thin white line at the eye edge.) */
+.lt{position:absolute;left:-20%;width:140%;height:150%;
+  bottom:calc(100% - var(--top,0)*1%);
+  background:#000;transform-origin:50% 100%;
+  transform:rotate(calc(var(--rot,0)*var(--s)*1deg));
+  transition:bottom .25s ease,transform .25s ease}
+.lb{position:absolute;left:-15%;width:130%;height:120%;
+  top:calc(100% - var(--bot,0)*1%);
+  border-radius:50%;background:#000;transition:top .25s ease}
+.eyes.blink .lt{bottom:-5%;transition-duration:.07s}
+
+.stage.info-on .eyes{opacity:0}
+/* Companion graphics: emoji that appear for a moment next to the eyes (colored on purpose). */
+.fx{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:2}
+/* Short caption under the eyes. White text with the difference blend: white on the black screen, black on the white eyes. */
+.say{position:absolute;left:0;right:0;bottom:5%;padding:0 4%;text-align:center;color:#fff;mix-blend-mode:difference;pointer-events:none;z-index:2;
+  font:600 calc(var(--R)*.05)/1.2 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;opacity:0;transition:opacity .25s}
+.say.on{opacity:1}
+.ic{position:absolute;font:calc(var(--R)*.08)/1 "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",system-ui,sans-serif;opacity:0;
+  animation-duration:var(--d,2s);animation-delay:var(--w,0s);animation-fill-mode:forwards;animation-timing-function:ease-out}
+.ic.up{animation-name:icUp}.ic.pop{animation-name:icPop}.ic.drip{animation-name:icDrip}.ic.fall{animation-name:icFall;animation-timing-function:linear}
+@keyframes icUp{0%{opacity:0;transform:translate(0,0) scale(.6)}20%{opacity:1}100%{opacity:0;transform:translate(calc(var(--R)*.03),calc(var(--R)*-.12)) scale(1.1)}}
+@keyframes icPop{0%{opacity:0;transform:scale(.3)}25%{opacity:1;transform:scale(1.2)}55%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
+@keyframes icDrip{0%{opacity:0;transform:translateY(0)}20%{opacity:1}100%{opacity:0;transform:translateY(calc(var(--R)*.2))}}
+@keyframes icFall{0%{opacity:0;transform:translate(0,0) rotate(0)}10%{opacity:1}90%{opacity:1}100%{opacity:0;transform:translate(var(--dx,0),calc(var(--H)*1.1)) rotate(var(--rot,180deg))}}        /* asleep: the eyes fade out and the info takes the center */
+/* Info screen shown while asleep, in the center. Dim gray, and it drifts a few pixels every minute against burn-in */
+.info{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;text-align:center;color:#777;translate:var(--bx,0) var(--by,0);
+  font:calc(var(--R)*.028)/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;pointer-events:none}
+.info .big{font-size:calc(var(--R)*.14);line-height:1.1;font-weight:300;letter-spacing:.02em;color:#8a8a8a}
+
+/* Debug panel: columns are added as needed and the whole panel is scaled down to fit the screen (see renderHud). */
+.hud{position:fixed;left:8px;top:6px;display:flex;gap:0 22px;padding:6px 8px;border-radius:8px;background:rgba(0,0,0,.72);color:#9a9a9a;font:10px/14px ui-monospace,Menlo,Consolas,monospace;pointer-events:none;transform-origin:0 0}
+.hud pre{margin:0;font:inherit;width:60ch;white-space:pre-wrap;overflow-wrap:anywhere}
+/* On-screen menu: it lives inside the stage, so it rotates together with the face. */
+.menu{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:1.6vmin;padding:2vmin;
+  background:rgba(0,0,0,.88);color:#ddd;font:clamp(11px,calc(var(--R)*.02),17px)/1.2 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  overflow:auto;touch-action:pan-y}
+.menu .row{display:flex;flex-wrap:wrap;justify-content:center;gap:.6em;max-width:100%}
+.menu .brand{width:100%;text-align:center;max-width:34em}
+.menu .brand b{display:block;font-size:1.5em;letter-spacing:.06em;color:#fff;font-weight:600}
+.menu .brand span{display:block;opacity:.7;font-size:.9em;margin-top:.3em}
+.menu .brand em{display:block;font-style:normal;opacity:.55;font-size:.75em;margin-top:.5em}
+.menu .brand small{display:block;opacity:.4;font-size:.7em;margin-top:.5em;letter-spacing:.04em}
+.menu .cap{width:100%;text-align:center;opacity:.55;font-size:.8em;letter-spacing:.08em;text-transform:uppercase}
+.menu button{font:inherit;color:#eee;background:#161616;border:1px solid #3a3a3a;border-radius:999px;padding:.4em .9em;min-height:36px;cursor:pointer;touch-action:manipulation}
+.menu button.on{background:#eee;color:#000;border-color:#eee}
+.menu button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="eyes" id="eyes">
+    <div class="eye l" id="eyeL"><div class="lt"></div><div class="lb"></div></div>
+    <div class="eye r" id="eyeR"><div class="lt"></div><div class="lb"></div></div>
+  </div>
+  <div class="fx" id="fx"></div>
+  <div class="say" id="say"></div>
+  <div class="info" id="info" hidden></div>
+  <div class="menu" id="menu" hidden></div>
+</div>
+<div class="hud" id="hud" hidden></div>
+
+<script>
+(function(){
+'use strict';
+const $=s=>document.querySelector(s);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+// URL parameters override the settings below, e.g. index.html?idle=120&sound=0&rotate=1&debug=1
+const Q=new URLSearchParams(typeof location!=='undefined'?location.search:'');
+const num=(k,d)=>{const v=parseFloat(Q.get(k));return isFinite(v)?v:d};
+
+/* ====== Settings ====== */
+const IDLE_SLEEPY=num('idle',180);      // seconds without interaction -> sleepy
+const IDLE_SLEEP=num('sleep',600);       // seconds without interaction -> asleep
+const TYPING_KEYS=num('typing',6);        // keys within 3 seconds = considered typing
+const WIGGLE_MIN_PX=6;      // mouse steps smaller than this are ignored (jitter)
+const WIGGLE_REVERSALS=6;   // this many left/right direction reversals ...
+const WIGGLE_WINDOW=1000;   // ... within this many ms = mouse wiggle (dizzy)
+const FAST_PX=num('fast',3000);         // px/second: a cursor faster than this for 6 moves in a row = dizzy
+const WAKE_GAP=num('wake',8000);        // ms: if the main loop stalls this long while the tab is visible, the computer slept
+const PALM_PX=num('palm',55);   // touch contact wider than this (CSS px) = a palm on the screen: the eyes close
+const INFO_DELAY=num('infodelay',3);        // seconds after falling asleep until the info screen replaces the eyes
+const CAPTIONS=Q.get('captions')!=='0';  // short text under the eyes; ?captions=0 switches it off
+const INFO_MS=15000;                       // how long the Info screen stays when asked for
+const PRESS_SQUINT=num('press',.75);     // pen pressure above this = squint (pen only: finger pressure is unreliable)
+const CAM_DIFF=num('camdiff',25);               // how much a pixel must change (0-255) to count as movement
+const CAM_MOTION=num('cammotion',2)/100;       // share of the picture that must move, in percent
+const CAM_CALM_MS=num('camcalm',30)*1000;      // somebody counts as arriving after this many seconds without movement
+const CAM_ARRIVE=Math.max(CAM_MOTION,.04);     // and the movement must cover at least this share of the picture and keep going for 0.6 s
+const CAM_DARK=num('camdark',.35);             // lights off when the room falls below this share of its usual brightness
+const CAM_LIGHT=num('camlight',2.5);           // lights on when it rises above this many times its usual brightness
+const MIC_SENS=num('micdb',0);                // added to every level: +6 = more sensitive, -6 = less
+const MIC_ONSET_DB=num('miconset',14);        // a clap or snap: the high band jumps by this many dB within 25 ms
+const MIC_BANG_DB=42;                          // a jump this far above the background is a bang
+const MIC_VOICE_DB=num('micvoice',7);         // the voice band this many dB above the background counts as voice
+const MIC_SWAP=Q.get('micswap')==='1';     // swap left and right if the eyes turn the wrong way on a stereo microphone
+const MENU_HIDE_MS=num('menu',15)*1000;    // the menu closes by itself after this many ms without a tap
+const TWIST_RAD=.6;         // two-finger twist angle (~35 degrees) that rotates the face
+const LOW_FPS=num('fps',20);           // below this for 3 consecutive seconds = lag
+const TILT_DEADZONE=num('deadzone',.12);    // ignore tiny tilts so the eyes can rest in the center
+// Sign of the accelerometer's gravity reading: Android/Chrome report "up" (+1),
+// iOS reports "down" (-1). If the eyes slide the wrong way when you tilt, flip this.
+const TILT_SIGN=Q.has('tilt')?(num('tilt',1)<0?-1:1):((/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1))?-1:1);
+const STORAGE_FULL=.9;      // storage usage ratio above which the eyes get tired
+const LOOP_LAG_MS=150;      // average event-loop delay above this = lag
+// Special dates as 'MM-DD'. Add your own birthday here.
+const SPECIAL={'01-01':'New Year','08-17':'Indonesian Independence Day','12-25':'Christmas','12-31':"New Year's Eve"};
+
+const eyesEl=$('#eyes'),eyeL=$('#eyeL'),eyeR=$('#eyeR'),hudEl=$('#hud');
+
+/* ====== Expressions ======
+   all = both eyes, l/r = one eye only.
+   top: upper lid closes (0-100), bot: lower lid rises (0-100),
+   rot: lid tilt (degrees), sc: eye scale. */
+const EXP={
+  neutral:{},
+  happy:{all:{bot:50}},
+  sad:{all:{top:30,rot:-16}},
+  sleepy:{all:{top:55,sc:.95}},
+  sleep:{all:{top:93}},
+  wow:{all:{sc:1.15}},
+  curious:{l:{sc:1.15},r:{sc:.88}},
+  confused:{l:{sc:1.1},r:{top:35,rot:10}},
+  wink:{l:{top:93},r:{bot:35}},
+  dizzy:{all:{top:15}},
+  focus:{all:{top:22,rot:10}},        // serious squint (typing)
+  tired:{all:{top:40,rot:-8,sc:.97}}, // droopy (heavy tab / lag)
+  squint:{all:{top:35,bot:25}},       // squinting (glare)
+  scared:{all:{sc:1.3}},              // eyes very wide (free fall)
+  winkR:{r:{top:93},l:{bot:35}},      // mirror of wink: right eye closed (a poked right eye)
+  annoyed:{all:{top:40,rot:8}},       // half-lidded and slanted inward (slow repeated taps)
+  curiousR:{r:{sc:1.15},l:{sc:.88}},  // mirror of curious
+  confusedR:{r:{sc:1.1},l:{top:35,rot:10}},  // mirror of confused
+  nod:{}                              // round eyes that nod (like dizzy, it is a motion)
+};
+
+/* ====== Hardware hook (ESP32 later) ======
+   Every face change goes through here. Later it is enough to do:
+     face.onChange(ev => port.write(JSON.stringify(ev)+'\n'))
+   ev = {type:'expr',expr:'happy'} or {type:'look',x:-0.3,y:0.1} */
+const hooks=[];
+function emit(ev){hooks.forEach(f=>{try{f(ev)}catch(e){}})}
+
+let cur=null,override=null,ovT=null;
+
+function paint(n){
+  const e=EXP[n]||EXP.neutral;
+  [['l',eyeL],['r',eyeR]].forEach(([k,el])=>{
+    const p=Object.assign({top:0,bot:0,rot:0,sc:1},e.all,e[k]);
+    el.style.setProperty('--top',p.top);
+    el.style.setProperty('--bot',p.bot);
+    el.style.setProperty('--rot',p.rot);
+    el.style.setProperty('--sc',p.sc);
+  });
+}
+function show(n){
+  if(n===cur)return;
+  cur=n;paint(n);emit({type:'expr',expr:n});
+  if(Date.now()-actAt<200&&LEARN.indexOf(n)>=0)mind.exps[n]=(mind.exps[n]||0)+1;   // an expression that an input of yours caused: it is learned
+  if(fxReady)fxFor(n,true);
+}
+function setExp(n,ms,exact){
+  if(menuOpen())return;                    // the open menu blocks the face: nothing reacts until it is closed
+  if(!exact&&(n==='curious'||n==='confused')&&Math.random()<.5)n+='R';   // asymmetric looks are shown mirrored half of the time
+  override=n;clearTimeout(ovT);show(n);sfx(n);haptic(n);
+  ovT=setTimeout(()=>{override=null;show(baseExp())},ms);
+}
+function clearExp(){override=null;clearTimeout(ovT);show(baseExp())}
+
+/* ====== Output: beeps and vibration ======
+   None of these need a permission, but browsers only allow them after the first tap or key press,
+   so nothing is heard or felt before that. The Sound and Haptics buttons in the menu switch them (all off by default). */
+const prefs={sound:false,haptics:false};   // all off until the user switches them on
+try{Object.assign(prefs,JSON.parse(localStorage.getItem('evelyn.prefs'))||{})}catch(e){}
+delete prefs.voice;                                   // an old saved setting from a version that had speech
+if(Q.has('sound'))prefs.sound=Q.get('sound')!=='0';   // URL switches override the saved ones
+if(Q.has('haptics'))prefs.haptics=Q.get('haptics')==='1';
+function savePrefs(){try{localStorage.setItem('evelyn.prefs',JSON.stringify(prefs))}catch(e){}}
+let ac=null,lastSfx=0;
+function unlockAudio(){
+  try{
+    if(!ac){const C=window.AudioContext||window.webkitAudioContext;if(C)ac=new C()}
+    if(ac&&ac.state==='suspended')ac.resume();
+  }catch(e){}
+}
+const userActive=()=>!!(navigator.userActivation&&navigator.userActivation.hasBeenActive);
+function tone(freqs,dur,type,vol){
+  if(!prefs.sound||!ac||ac.state!=='running')return;
+  const t=ac.currentTime;
+  freqs.forEach((f,i)=>{
+    const o=ac.createOscillator(),g=ac.createGain();
+    o.type=type;o.frequency.setValueAtTime(f,t+i*dur);
+    g.gain.setValueAtTime(vol,t+i*dur);
+    g.gain.exponentialRampToValueAtTime(.0001,t+(i+1)*dur);
+    o.connect(g);g.connect(ac.destination);
+    o.start(t+i*dur);o.stop(t+(i+1)*dur+.02);
+  });
+}
+// expression => [notes in Hz, seconds per note, waveform]  (vibration lives in HAP, below)
+const SFX={
+  wow:[[660,990],.05,'triangle'],
+  happy:[[523,659,784],.07,'sine'],
+  sad:[[392,330,262],.12,'sine'],
+  scared:[[880,1175,880,1175],.05,'square'],
+  dizzy:[[440,520,440,520,440,520],.07,'sine'],
+  wink:[[1040],.05,'sine'],
+  curious:[[500,700],.07,'sine'],
+  confused:[[300,260,300],.09,'sawtooth'],
+  curiousR:[[500,700],.07,'sine'],
+  confusedR:[[300,260,300],.09,'sawtooth'],
+  winkR:[[1040],.05,'sine'],
+  annoyed:[[300,250],.1,'sawtooth']
+};
+function sfx(n){
+  const s=SFX[n];
+  if(!s||!prefs.sound)return;
+  const t=Date.now();
+  if(t-lastSfx<250)return;            // never machine-gun the speaker on rapid taps
+  lastSfx=t;
+  tone(s[0],s[1],s[2],.035);
+}
+
+/* ---- Sound events: sounds for things that are not an expression (a yawn, a clap, the camera clicking on,
+   a purr while it is petted ...). Everything is made from oscillators and filtered noise, so there are no
+   files. These come on top of the expression sounds above: an event sound replaces the expression beep that
+   would have played at the same moment (snd() marks the speaker as busy for 250 ms). ---- */
+let noiseBuf=null,lastSnd=0;
+function noiseBuffer(){
+  if(!noiseBuf){
+    const n=ac.sampleRate;noiseBuf=ac.createBuffer(1,n,n);
+    const d=noiseBuf.getChannelData(0);for(let i=0;i<n;i++)d[i]=Math.random()*2-1;
+  }
+  return noiseBuf;
+}
+function sNoise(dur,freq,q,vol,delay){      // a puff of filtered noise: a click, a breath, a crackle
+  const t=ac.currentTime+(delay||0),s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();
+  s.buffer=noiseBuffer();f.type='bandpass';f.frequency.value=freq;f.Q.value=q;
+  g.gain.setValueAtTime(vol*3,t);g.gain.exponentialRampToValueAtTime(.0001,t+dur);   // x3: a narrow band of noise carries little energy
+  s.connect(f);f.connect(g);g.connect(ac.destination);
+  s.start(t);s.stop(t+dur+.02);
+}
+function sGlide(f0,f1,dur,type,vol,delay){  // one note whose pitch slides from f0 to f1
+  const t=ac.currentTime+(delay||0),o=ac.createOscillator(),g=ac.createGain();
+  o.type=type;o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f1,t+dur);
+  g.gain.setValueAtTime(.0001,t);
+  g.gain.exponentialRampToValueAtTime(vol,t+Math.min(.02,dur/4));
+  g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+  o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+dur+.02);
+}
+function sBell(f,dur,vol,delay){            // a struck bell: the note plus a quiet, higher, inharmonic partial
+  const t=ac.currentTime+(delay||0);
+  [[f,1],[f*2.76,.35]].forEach(p=>{
+    const o=ac.createOscillator(),g=ac.createGain();
+    o.type='sine';o.frequency.setValueAtTime(p[0],t);
+    g.gain.setValueAtTime(vol*p[1],t);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+    o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+dur+.02);
+  });
+}
+const SND={
+  yawn:()=>{sGlide(520,230,.9,'sine',.03);sNoise(.9,1100,.8,.012)},
+  sneeze:()=>{sGlide(300,650,.26,'sine',.025);sNoise(.16,3000,.6,.05,.28)},
+  stretch:()=>sGlide(170,430,.9,'triangle',.025),
+  poke:()=>sGlide(430,250,.09,'sine',.045),
+  tickle:()=>{for(let i=0;i<5;i++)sGlide(620+i*110,720+i*110,.05,'sine',.03,i*.07)},
+  clap:()=>{sNoise(.06,3800,1.2,.045);sBell(1568,.4,.02,.02)},
+  snap:()=>sNoise(.035,5200,2,.055),
+  applause:()=>{for(let i=0;i<9;i++)sNoise(.05,2400+Math.random()*2400,1,.03,i*.14+Math.random()*.06)},
+  bang:()=>{sNoise(.25,300,.5,.06);sGlide(130,45,.25,'sine',.05)},
+  micon:()=>sGlide(500,900,.14,'sine',.035),
+  micoff:()=>sGlide(900,450,.14,'sine',.035),
+  camon:()=>{sNoise(.03,3500,2,.05);sNoise(.04,2000,2,.04,.07)},
+  camoff:()=>sNoise(.04,2500,2,.045),
+  menu:()=>sBell(1250,.1,.018),
+  hour:()=>{sBell(880,1.3,.04);sBell(1318,1.3,.03,.18)},
+  batfull:()=>tone([523,659,784,1047],.08,'sine',.035),
+  batlow:()=>tone([392,330],.16,'sine',.03),
+  lightsoff:()=>sGlide(520,190,.7,'sine',.03),
+  lightson:()=>sBell(1320,.5,.03),
+  peekaboo:()=>tone([660,880,1320],.07,'triangle',.04),
+  arrive:()=>{sBell(988,.5,.03);sBell(1319,.6,.03,.12)},
+  daydream:()=>{sGlide(350,800,.12,'sine',.025);sGlide(500,950,.1,'sine',.015,.14)},
+  sparkle:()=>{for(let i=0;i<6;i++)sBell(1500+Math.random()*1500,.25,.015,i*.07)}
+};
+function snd(name){
+  const f=SND[name];
+  if(!f||!prefs.sound||!ac||ac.state!=='running')return;
+  const t=Date.now();
+  if(t-lastSnd<120)return;               // never a pile of sounds at once
+  lastSnd=t;lastSfx=t;
+  try{f()}catch(e){}
+}
+// purr heard while it is petted: a low buzz pulsing 25 times a second, swelling and fading like a breath
+let purrS=null,purrST=null;
+function purrSound(ms){
+  if(!prefs.sound||!ac||ac.state!=='running')return;
+  clearTimeout(purrST);purrST=setTimeout(stopPurrSound,ms);
+  if(purrS)return;
+  try{
+    const t=ac.currentTime,o=ac.createOscillator(),lp=ac.createBiquadFilter(),g=ac.createGain(),m=ac.createGain();
+    const lfo=ac.createOscillator(),lg=ac.createGain(),br=ac.createOscillator(),bg=ac.createGain();
+    o.type='sawtooth';o.frequency.value=52;
+    lp.type='lowpass';lp.frequency.value=240;
+    g.gain.value=.022;                                  // the pulse swings around this level
+    lfo.frequency.value=25;lg.gain.value=.02;lfo.connect(lg);lg.connect(g.gain);
+    br.frequency.value=.42;bg.gain.value=70;br.connect(bg);bg.connect(lp.frequency);   // the filter opens and closes with the breath
+    m.gain.setValueAtTime(.0001,t);m.gain.exponentialRampToValueAtTime(1,t+.35);
+    o.connect(lp);lp.connect(g);g.connect(m);m.connect(ac.destination);
+    [o,lfo,br].forEach(x=>x.start(t));
+    purrS={o,lfo,br,m};
+  }catch(e){purrS=null}
+}
+function stopPurrSound(){
+  clearTimeout(purrST);
+  if(!purrS)return;
+  const s=purrS;purrS=null;
+  try{
+    const t=ac.currentTime;
+    s.m.gain.cancelScheduledValues(t);s.m.gain.setValueAtTime(Math.max(s.m.gain.value,.0001),t);
+    s.m.gain.exponentialRampToValueAtTime(.0001,t+.25);
+    [s.o,s.lfo,s.br].forEach(x=>x.stop(t+.3));
+  }catch(e){}
+}
+
+let lastPad=null;   // the connected gamepad seen by pollGamepad
+function rumble(ms,weak,strong){   // gamepad haptics (the same Haptics switch)
+  const a=lastPad&&lastPad.vibrationActuator;
+  if(!a||!a.playEffect)return;
+  try{
+    const p=a.playEffect('dual-rumble',{startDelay:0,duration:Math.min(400,ms*4),weakMagnitude:weak===undefined?.5:weak,strongMagnitude:strong===undefined?.3:strong});
+    if(p&&p.catch)p.catch(()=>{});
+  }catch(e){}
+}
+
+/* ====== Haptics (its own switch, off by default) ======
+   Android vibration (Chrome) and gamepad rumble. iPhones and desktops have no vibration API, so
+   nothing happens there. Each expression has a short pattern in HAP. Happy purrs like a cat instead:
+   25 vibration cycles a second (the frequency of a purr) that swell and fade with a slow breath.
+   Holding a finger on the screen (petting) purrs for as long as it is held. */
+const HAP={   // expression => pattern in ms (vibrate, pause, vibrate ...)
+  wow:[15,30,25],
+  scared:[50,30,50,30,90],
+  dizzy:[30,40,30,40,30,40,30],
+  annoyed:[35,40,35],
+  confused:[20,70,20],
+  curious:[12],
+  wink:[10],winkR:[10],
+  sad:[90,90,50],
+  nod:[20,100,20]
+};
+const PURR_CYCLE=40;                 // ms per vibration cycle (25 Hz)
+let purrT=null,purrEnd=0,purrT0=0,lastHap=0;
+const canVibrate=()=>prefs.haptics&&!!navigator.vibrate&&userActive()&&!document.hidden;
+function buzz(pattern){              // one pattern now; it replaces a purr that was running
+  if(!prefs.haptics)return;
+  stopPurr();
+  if(canVibrate()){try{navigator.vibrate(pattern)}catch(e){}}
+  rumble(pattern.reduce((a,b)=>a+b,0));
+}
+function purrChunk(){                // 10 cycles (400 ms); the strength follows a breath of 2.4 s
+  const out=[],t=(Date.now()-purrT0)/1000;
+  for(let i=0;i<10;i++){
+    const breath=(Math.sin((t+i*PURR_CYCLE/1000)*2*Math.PI/2.4)+1)/2;   // 0 to 1
+    const on=Math.round(8+16*breath);
+    out.push(on,PURR_CYCLE-on);
+  }
+  return out;
+}
+function startPurr(ms){              // ms: how long at most; a longer request extends a running purr
+  if(!prefs.haptics)return;
+  purrEnd=Math.max(purrEnd,Date.now()+ms);
+  if(purrT)return;
+  purrT0=Date.now();
+  const step=()=>{
+    if(Date.now()>=purrEnd||!prefs.haptics||document.hidden){stopPurr();return}
+    if(canVibrate()){try{navigator.vibrate(purrChunk())}catch(e){stopPurr();return}}
+    rumble(100,.15,.1);              // a gentle rumble on a gamepad
+  };
+  step();purrT=setInterval(step,380);   // each chunk lasts 400 ms, the next one replaces it just before it ends
+}
+function stopPurr(){
+  purrEnd=0;
+  if(!purrT)return;
+  clearInterval(purrT);purrT=null;
+  if(navigator.vibrate){try{navigator.vibrate(0)}catch(e){}}
+}
+function haptic(n){                  // called with every expression that is set on purpose
+  if(!prefs.haptics)return;
+  const t=Date.now();
+  if(t-lastHap<250)return;           // never machine-gun the motor on rapid taps
+  lastHap=t;
+  if(n==='happy'){startPurr(1600);return}
+  if(HAP[n])buzz(HAP[n]);
+}
+function setPref(k,v){
+  if(!(k in prefs))return;
+  prefs[k]=!!v;savePrefs();sig.last=k+' '+(prefs[k]?'on':'off');
+  if(k==='sound'&&prefs.sound){unlockAudio();tone([660,880],.06,'sine',.04)}
+  if(k==='sound'&&!prefs.sound)stopPurrSound();
+  if(k==='haptics')prefs.haptics?buzz([30,50,30]):stopPurr();   // a short buzz confirms it, switching off stops any purr
+}
+
+/* prefers-reduced-motion: no spinning and no random glancing */
+const mqReduce=matchMedia('(prefers-reduced-motion: reduce)');
+let reduceMotion=mqReduce.matches;
+function onMQ(mq,fn){if(mq.addEventListener)mq.addEventListener('change',fn);else if(mq.addListener)mq.addListener(fn)}
+onMQ(mqReduce,e=>{reduceMotion=e.matches;sig.last='reduced-motion '+(e.matches?'on':'off')});
+
+let lastLookEmit=0;
+function look(nx,ny){
+  if(menuOpen())return;
+  nx=clamp(nx,-1,1);ny=clamp(ny,-1,1);
+  eyesEl.style.setProperty('--nx',nx.toFixed(2));
+  eyesEl.style.setProperty('--ny',ny.toFixed(2));
+  const n=performance.now();
+  if(n-lastLookEmit>60){lastLookEmit=n;emit({type:'look',x:+nx.toFixed(2),y:+ny.toFixed(2)})}
+}
+let spinT=null;
+function spin(ms){
+  if(reduceMotion)return;
+  clearInterval(spinT);
+  const t0=performance.now();
+  spinT=setInterval(()=>{
+    const t=(performance.now()-t0)/1000;
+    if(t*1000>=ms){clearInterval(spinT);spinT=null;look(0,0);return}
+    look(Math.cos(t*9)*.9,Math.sin(t*9)*.6);
+  },60);
+}
+function dizzy(){if(menuOpen())return;moodAdd(-.04);setExp('dizzy',2000);spin(2000)}
+
+/* ====== Manual rotation (works without OS auto-rotate) ======
+   turn = 0..3 quarter turns clockwise. Only the face is rotated; the debug HUD stays upright.
+   Inputs measured on the physical screen (mouse, swipe, wheel, gamepad...) go through lookScreen(),
+   which converts them into the rotated face's own coordinates. */
+let turn=0;
+try{turn=((parseInt(localStorage.getItem('evelyn.rotation'),10)||0)%4+4)%4}catch(e){}
+if(Q.has('rotate'))turn=((parseInt(Q.get('rotate'),10)||0)%4+4)%4;   // URL parameter wins for this visit
+function applyTurn(){
+  const root=document.documentElement;
+  root.classList.toggle('sideways',turn%2===1);
+  root.style.setProperty('--turn',turn*90+'deg');
+}
+function rotate(dir){
+  turn=((turn+dir)%4+4)%4;
+  applyTurn();
+  try{localStorage.setItem('evelyn.rotation',String(turn))}catch(e){}
+  sig.last='rotate to '+turn*90+' deg';
+  emit({type:'rotate',deg:turn*90});
+  eyesEl.classList.add('blink');setTimeout(()=>eyesEl.classList.remove('blink'),130);   // hides the size jump
+  setExp('wow',700);
+}
+function toFace(vx,vy){   // screen-space vector -> face-space vector
+  const a=turn*Math.PI/2,c=Math.round(Math.cos(a)),s=Math.round(Math.sin(a));
+  return [vx*c+vy*s,-vx*s+vy*c];
+}
+function lookScreen(vx,vy){const f=toFace(vx,vy);look(f[0],f[1])}
+applyTurn();
+
+/* ====== Browser signals ====== */
+const sig={
+  bat:null,last:'-',motion:'n/a',
+  fps:60,lag:false,mem:null,
+  typing:false,typeRate:0,speed:0,
+  focused:document.hasFocus(),
+  tilt:{x:0,y:0},tiltActive:false,flat:false,flipped:false,flipSince:0,g:0,
+  pads:0,padActive:false,batFull:false,
+  loopLag:0,storage:null,storageFull:false,
+  pointer:'-',winSpeed:0,heading:null
+};
+let lastAct=Date.now(),lastPtr=0;
+const idle=()=>(Date.now()-lastAct)/1000;
+const hour=()=>new Date().getHours();
+const isNight=()=>{const h=hour();return h>=23||h<5};
+const mondayMorning=()=>{const d=new Date();return d.getDay()===1&&d.getHours()>=5&&d.getHours()<10};
+const mmdd=()=>{const d=new Date();return String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const fridayEve=()=>{const d=new Date();return d.getDay()===5&&d.getHours()>=15&&d.getHours()<22};
+const tz=()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||'?'}catch(e){return '?'}};
+
+// Islamic (Umm al-Qura) calendar via Intl, cached per day.
+let hijriCache={day:'',val:null};
+function hijri(){
+  const day=new Date().toDateString();
+  if(hijriCache.day===day)return hijriCache.val;
+  let val=null;
+  try{
+    const parts=new Intl.DateTimeFormat('en-u-ca-islamic-umalqura',{day:'numeric',month:'numeric',year:'numeric'}).formatToParts(new Date());
+    const g=t=>parseInt((parts.find(x=>x.type===t)||{}).value,10);
+    val={d:g('day'),m:g('month'),y:g('year')};
+    if(isNaN(val.d)||isNaN(val.m))val=null;
+  }catch(e){}
+  hijriCache={day,val};
+  return val;
+}
+// Eid al-Fitr (1-2 Shawwal) and Eid al-Adha (10 Dhu al-Hijjah).
+// Calendar dates can differ by a day from official local announcements.
+function hijriEvent(){
+  const h=hijri();
+  if(!h)return '';
+  if(h.m===10&&h.d<=2)return 'Eid al-Fitr';
+  if(h.m===12&&h.d===10)return 'Eid al-Adha';
+  return '';
+}
+const isRamadan=()=>{const h=hijri();return !!h&&h.m===9};
+
+/* ---- seasons: always on, by the calendar month (northern convention). ?season=s flips it, ?season=none turns it off. ---- */
+function hemisphere(){
+  const o=Q.get('season');
+  return o==='none'?null:o==='s'?'s':'n';
+}
+function seasonOf(d){
+  const h=hemisphere();
+  if(!h)return null;
+  const m=(d.getMonth()+(h==='s'?6:0))%12;
+  return ['winter','spring','summer','autumn'][Math.floor(((m+1)%12)/3)];
+}
+const season=()=>seasonOf(new Date());
+const seasonStart=()=>{const n=new Date(),y=new Date(n.getTime()-864e5);return !!seasonOf(n)&&seasonOf(n)!==seasonOf(y)};
+function seasonMood(){   // a small seasonal mood now and then
+  const se=season(),h=hour();
+  if(se==='summer'&&h>=11&&h<=16){sig.last='hot afternoon';setExp('tired',2200)}
+  else if(se==='winter'){sig.last='cold';setExp('squint',1500);jitter(600);rain('snow',16)}
+  else if(se==='spring'){sig.last='spring';setExp('happy',1500)}
+  else if(se==='autumn'){sig.last='autumn';setExp('sleepy',2200);rain('leaf',10)}
+}
+
+/* ---- info screen: while asleep (or when asked for with the Info button in the menu) the idle display shows useful
+   information instead of nothing. Dim gray text that drifts a few pixels every minute, so no pixel stays lit. */
+const infoEl=$('#info'),stageEl=$('.stage');
+let infoUntil=0,infoKey='',shiftAt=0;
+function showInfo(){infoUntil=Date.now()+INFO_MS;sig.last='info';setExp('sleep',INFO_MS);infoTick()}
+function infoBuild(){
+  const d=new Date(),c=navigator.connection,line=a=>a.filter(Boolean).join('  \u00b7  ');
+  const h=hijri(),b=sig.bat;
+  let time='',date='';
+  try{time=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});date=d.toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'})}catch(e){time=d.getHours()+':'+String(d.getMinutes()).padStart(2,'0')}
+  const rows=[
+    ['big',time],
+    ['',date],
+    ['',line([h?h.d+'/'+h.m+'/'+h.y+' H'+(isRamadan()?' (Ramadan)':''):'',season(),moon().name])],
+    ['',line(['day '+daysTogether()+' together',mind.pets?mind.pets+' pets':'',mind.mins>=60?Math.floor(mind.mins/60)+' h together':''])],
+    ['',line([specialToday(),b?'battery '+Math.round(b.level*100)+'%'+(b.charging?' charging':''):'',navigator.onLine?'online'+(c&&c.effectiveType?' '+c.effectiveType:''):'offline'])]
+  ];
+  const key=JSON.stringify(rows);
+  if(key===infoKey)return;
+  infoKey=key;
+  while(infoEl.firstChild)infoEl.removeChild(infoEl.firstChild);
+  rows.forEach(r=>{if(!r[1])return;const dv=document.createElement('div');if(r[0])dv.className=r[0];dv.textContent=r[1];infoEl.appendChild(dv)});
+}
+function infoTick(){   // called every 0.5 s
+  const sleeping=cur==='sleep';
+  const on=!document.hidden&&!covered&&(idle()>tSleep()+INFO_DELAY||Date.now()<infoUntil);
+  stageEl.classList.toggle('info-on',on);
+  if(on)infoBuild();
+  if(on!==!infoEl.hidden)infoEl.hidden=!on;
+  const t=Date.now();
+  if(sleeping||on){
+    if(t-shiftAt>60000){   // pixel shift: a new small offset every minute
+      shiftAt=t;
+      const r=()=>((Math.random()*2-1)*2).toFixed(2)+'vmin';
+      const rt=document.documentElement;rt.style.setProperty('--bx',r());rt.style.setProperty('--by',r());
+    }
+  }else if(shiftAt){shiftAt=0;const rt=document.documentElement;rt.style.setProperty('--bx','0px');rt.style.setProperty('--by','0px')}
+}
+const specialToday=()=>SPECIAL[mmdd()]||hijriEvent();
+
+// Moon phase from the mean synodic month: p = 0..1 (0 = new, 0.5 = full), lit = illuminated %.
+function moon(){
+  const synodic=29.530588853,ref=Date.UTC(2000,0,6,18,14);
+  let p=((Date.now()-ref)/864e5/synodic)%1;
+  if(p<0)p+=1;
+  const names=['new moon','waxing crescent','first quarter','waxing gibbous','full moon','waning gibbous','last quarter','waning crescent'];
+  return{p,name:names[Math.floor(p*8+.5)%8],lit:Math.round((1-Math.cos(2*Math.PI*p))/2*100)};
+}
+const fullMoonNight=()=>{const h=hour();return Math.abs(moon().p-.5)<.03&&(h>=18||h<5)};
+const ago=ms=>{const s=ms/1000;return s<60?Math.round(s)+' s':s<3600?Math.round(s/60)+' min':s<86400?Math.round(s/3600)+' hr':Math.round(s/86400)+' days'};
+
+/* ---- memory shapes the reactions (see MEMORY in the header) ----
+   bond: 0 = strangers, 1 = old friends (grows with days together and pets).
+   habitK: how long it stays awake at this hour. Your usual hours: 1.5 times longer. Hours you never come: 0.6. */
+const LEARN=['happy','wink','winkR','wow','curious','curiousR','confused','confusedR','squint','scared','annoyed','dizzy','sad'];
+const IDLE_PICK=['happy','wink','winkR','wow','curious','curiousR','confused','confusedR','squint'];   // what it may show on its own (nothing negative)
+// favorite: an expression picked at random, weighted by how often your inputs caused it (needs 20 samples)
+function favExp(){
+  let t=0;const l=IDLE_PICK.map(n=>{const c=mind.exps[n]||0;t+=c;return[n,c]});
+  if(t<20)return null;
+  let r=Math.random()*t;
+  for(const x of l){r-=x[1];if(r<0)return x[0]}
+  return null;
+}
+const topExp=()=>{const l=LEARN.map(n=>[n,mind.exps[n]||0]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]).slice(0,3);return l.length?l.map(x=>x[0]+' '+x[1]).join(', '):'still learning'};
+// mood: -1 (gloomy) to 1 (cheerful). Petting and visits raise it, loud noises and long absences lower it,
+// and it drifts back to a mild 0.2 with a half-life of 6 hours.
+function moodNow(){
+  const m=typeof mind.mood==='number'?mind.mood:.2;
+  return mind.moodAt?.2+(m-.2)*Math.pow(.5,(Date.now()-mind.moodAt)/216e5):m;
+}
+function moodAdd(d){
+  mind.mood=Math.max(-1,Math.min(1,moodNow()+d));mind.moodAt=Date.now();
+  // a green up arrow or a red down arrow with the change itself floats up in the top left corner
+  try{if(Math.abs(d)>=.03&&canFx())fx((d>0?'\u25B2 +':'\u25BC \u2212')+Math.abs(d).toFixed(2),8,8,'pop',{size:.05,dur:1.8,color:d>0?'#3ddc84':'#ff5252'})}catch(e){}
+}
+// personality: which kind of input you give it most (needs 30 samples and a clear lead)
+const kindLast={};
+function kindAdd(k,w){
+  try{const n=Date.now();if(n-(kindLast[k]||0)<2000)return;kindLast[k]=n;mind.kinds[k]=(mind.kinds[k]||0)+(w||1)}catch(e){}
+}
+function persona(){
+  const k=mind.kinds,t=(k.touch||0)+(k.sound||0)+(k.motion||0)+(k.sight||0)+(k.key||0);
+  if(t<30)return '';
+  const warm=k.touch||0,lively=(k.sound||0)+(k.motion||0)+(k.sight||0),calm=k.key||0,m=Math.max(warm,lively,calm);
+  if(m/t<.45)return '';
+  return m===warm?'warm':m===lively?'lively':'calm';
+}
+// what it shows on its own when it glances around: mood and personality tilt the choice
+function idleExp(){
+  const m=moodNow(),p=persona(),r=Math.random();
+  if(m<-.2&&r<.4)return Math.random()<.6?'sad':'tired';
+  if(m>.45&&r<.3)return 'happy';
+  if(p==='warm'&&r<.25)return 'happy';
+  if(p==='lively'&&r<.3)return pick(['wow','wink','winkR']);
+  if(p==='calm'&&r<.4)return null;               // calm: it often just keeps looking around
+  return Math.random()<.6&&favExp()||'curious';
+}
+function bond(){try{return Math.min(1,Math.min(daysTogether(),30)/30*.5+Math.min(mind.pets,100)/100*.5)}catch(e){return 0}}
+let habitKAt=0,habitKV=1;
+function habitK(){
+  const n=Date.now();
+  if(n-habitKAt<60000)return habitKV;
+  habitKAt=n;habitKV=1;
+  try{
+    const t=memTotal();
+    if(t>=6){const hr=new Date().getHours(),s=(mind.hours[hr]+mind.hours[(hr+23)%24]+mind.hours[(hr+1)%24])/t;habitKV=s>=.25?1.5:s<=.03?.6:1}
+  }catch(e){}
+  return habitKV;
+}
+const tSleepy=()=>IDLE_SLEEPY*habitK(),tSleep=()=>IDLE_SLEEP*habitK();
+
+// Resting mood derived from the current state (events add temporary overrides on top).
+function baseExp(){
+  const i=idle();
+  if(document.hidden)return 'sleep';
+  if(i>tSleep())return 'sleep';
+  if(i>tSleepy())return 'sleepy';
+  if(sig.flipped)return 'dizzy';
+  if(sig.typing)return 'focus';
+  if(!navigator.onLine)return 'confused';
+  const c=navigator.connection;
+  if(c&&['slow-2g','2g'].includes(c.effectiveType))return 'confused';
+  if(sig.lag||sig.storageFull)return 'tired';
+  const b=sig.bat;
+  if(b&&!b.charging){
+    if(b.level<.15)return 'sad';
+    if(b.level<.3)return 'sleepy';
+  }
+  if((isNight()||mondayMorning())&&i>20)return 'sleepy';
+  return 'neutral';
+}
+
+let actAt=0;
+function activity(name){
+  actAt=Date.now();
+  const was=idle();
+  lastAct=Date.now();sig.last=name;
+  const k=/^(shake|free fall|upside down|picked up|rocked)$/.test(name)?'motion':name==='pointerdown'||/^gamepad/.test(name)?'touch':/^keydown/.test(name)?'key':/^(clap|double clap|finger snap|applause|bang|too loud)$/.test(name)?'sound':/^(lights off|lights on|peekaboo|person arrived|camera movement)$/.test(name)?'sight':'';
+  if(k)kindAdd(k);
+  boredSaid=false;quirkToken++;               // anything touching it also cancels a fidget in progress
+  if(infoUntil){infoUntil=0;if(cur==='sleep')clearExp()}   // any input ends a requested Info screen
+  if(was>tSleepy())setExp('wow',700);   // woken up
+}
+
+/* ---- pointer: follow, tap, hold, speed, pinch, swipe ---- */
+let taps=[],holdT=null,holding=false,cursorT=null;
+let lastPM={x:0,y:0,t:0},wiggleDir=0,wiggles=[],fastCount=0,lastWiggleDizzy=0;   // lastWiggleDizzy = shared cooldown for both mouse dizzy triggers
+const pointers=new Map();       // active pointers (needed for pinch)
+let pinchD0=0,twistA0=0,twoDone=false,swipeStart=null;
+let twoT=0,twoUsed=false;       // a two-finger TAP (quick, no pinch or twist) opens the menu; more than two fingers are ignored
+let tapLog=[];                  // tap times of the last 5 s: 3 quick taps = ticklish, 3 slow steady taps = annoyed
+const coverIds=new Set();       // touch pointers that look like a palm (wide contact area)
+let covered=false;
+const inMenu=e=>!!(e.target&&e.target.closest&&e.target.closest('#menu'));
+const isPalm=e=>e.pointerType==='touch'&&Math.max(e.width||0,e.height||0)>=PALM_PX;
+function checkCover(){          // palm on the screen: the eyes close; lifting it = peekaboo
+  const now=coverIds.size>0;
+  if(now&&!covered){covered=true;sig.last='screen covered';setExp('sleep',600000)}
+  else if(!now&&covered){covered=false;sig.last='uncovered';setExp('wow',900)}
+}
+function eyeAt(x,y){            // which eye is under this point: 'l', 'r' or ''
+  const hit=el=>{const r=el.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom};
+  return hit(eyeL)?'l':hit(eyeR)?'r':'';
+}
+function jitter(ms){            // quick little shakes (ticklish)
+  if(reduceMotion)return;
+  clearInterval(spinT);
+  const t0=performance.now();let k=0;
+  spinT=setInterval(()=>{
+    if(performance.now()-t0>=ms){clearInterval(spinT);spinT=null;look(0,0);return}
+    look((k++%2?-1:1)*.25,0);
+  },70);
+}
+function extraButton(e){        // mouse buttons other than the left one
+  if(e.button===2){if(!e.shiftKey)openMenu()}                       // right click: menu (Shift + right click keeps the browser menu)
+  else if(e.button===1){sig.last='middle click';setExp('wink',900)}
+  else if(e.button===3||e.button===4){                              // back / forward buttons: glance that way
+    sig.last=e.button===3?'mouse back button':'mouse forward button';
+    if(!spinT&&!reduceMotion){lookScreen(e.button===3?-1:1,0);setTimeout(()=>{if(!spinT&&!sig.padActive&&!sig.tiltActive)look(0,0)},900)}
+    setExp('curious',900);
+  }
+}
+
+/* Double tap = fullscreen, but only for a burst of exactly two taps close together.
+   Spamming taps (3 or more in one burst) never toggles it, so it cannot flip in and out. */
+const BURST_GAP=300;            // ms: taps closer than this belong to the same burst
+let burst={n:0,x:0,y:0,ok:true},burstT=null;
+function countTap(e){
+  clearTimeout(burstT);
+  if(burst.n===0)burst={n:1,x:e.clientX,y:e.clientY,ok:true};
+  else{burst.n++;if(Math.hypot(e.clientX-burst.x,e.clientY-burst.y)>60)burst.ok=false}
+  burstT=setTimeout(()=>{
+    if(burst.n===2&&burst.ok){sig.last='double tap';if(!document.fullscreenElement)toggleFS()}   // enter only: a stray double tap must never leave fullscreen
+    burst={n:0,x:0,y:0,ok:true};
+  },BURST_GAP);
+}
+addEventListener('pointermove',e=>{
+  lastPtr=Date.now();
+  document.body.classList.remove('hide-cursor');
+  clearTimeout(cursorT);cursorT=setTimeout(()=>document.body.classList.add('hide-cursor'),2000);
+  activity('pointermove');
+  sig.pointer=e.pointerType;
+  if(e.pointerType==='pen'&&e.pressure>PRESS_SQUINT)setExp('squint',300);   // pressing the pen hard: squint (fingers never trigger this)
+  if(isPalm(e)&&pointers.has(e.pointerId)&&!coverIds.has(e.pointerId)){coverIds.add(e.pointerId);checkCover()}   // the contact grew into a palm
+
+  // two fingers: twist = rotate the face 90 degrees, pinch out = wow, pinch in = squint
+  if(pointers.has(e.pointerId)){
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(pointers.size===2&&pinchD0>0&&!twoDone){
+      const [p,q]=[...pointers.values()];
+      const d=Math.hypot(p.x-q.x,p.y-q.y),ratio=d/pinchD0;
+      let da=Math.atan2(q.y-p.y,q.x-p.x)-twistA0;
+      da=Math.atan2(Math.sin(da),Math.cos(da));   // wrap to -PI..PI
+      if(Math.abs(da)>TWIST_RAD){twoDone=true;twoUsed=true;rotate(da>0?1:-1)}   // one rotation per gesture
+      else if(ratio>1.35){twoUsed=true;pinchD0=d;sig.last='pinch out';setExp('wow',800)}
+      else if(ratio<.7){twoUsed=true;pinchD0=d;sig.last='pinch in';setExp('squint',800)}
+    }
+  }
+
+  // cursor speed (px/second, smoothed)
+  const n=performance.now(),dt=n-lastPM.t;
+  if(lastPM.t&&dt>0&&dt<200){
+    const dx=e.clientX-lastPM.x;
+    sig.speed=sig.speed*.7+Math.hypot(dx,e.clientY-lastPM.y)/dt*1000*.3;
+    // very fast cursor for several moves in a row = dizzy
+    if(sig.speed>FAST_PX){
+      if(++fastCount>=6&&Date.now()-lastWiggleDizzy>5000){
+        fastCount=0;lastWiggleDizzy=Date.now();sig.last='cursor too fast';dizzy();
+      }
+    }else if(sig.speed<FAST_PX/2)fastCount=0;
+    // mouse wiggle: quick left/right direction reversals = dizzy (a plain fast flick does not count)
+    if(e.pointerType==='mouse'&&Math.abs(dx)>=WIGGLE_MIN_PX){
+      const dir=Math.sign(dx);
+      if(wiggleDir&&dir!==wiggleDir)wiggles.push(n);
+      wiggleDir=dir;
+      while(wiggles.length&&n-wiggles[0]>WIGGLE_WINDOW)wiggles.shift();
+      if(wiggles.length>=WIGGLE_REVERSALS&&Date.now()-lastWiggleDizzy>5000){
+        wiggles=[];lastWiggleDizzy=Date.now();sig.last='mouse wiggle';dizzy();
+      }
+    }
+  }else fastCount=0;   // a pause breaks the streak: two separate flicks must never add up
+  lastPM={x:e.clientX,y:e.clientY,t:n};
+
+  if(document.hidden||spinT||covered)return;
+  // a leaning pen points the eyes the way it leans (instead of following the pen position)
+  if(e.pointerType==='pen'&&(Math.abs(e.tiltX||0)>15||Math.abs(e.tiltY||0)>15)){
+    lookScreen((e.tiltX||0)/50,(e.tiltY||0)/50);return;
+  }
+  const r=eyesEl.getBoundingClientRect();
+  const cx=r.left+r.width/2,cy=r.top+r.height/2;
+  lookScreen((e.clientX-cx)/(innerWidth/2),(e.clientY-cy)/(innerHeight/2));
+});
+addEventListener('pointerdown',e=>{
+  activity('pointerdown');askMotion();
+  if(inMenu(e))return;                  // taps on the menu are not taps on the face
+  e.preventDefault();                   // no text selection, drag, focus change or emulated mouse events
+  sig.pointer=e.pointerType;
+  if(e.pointerType==='mouse'&&e.button!==0){extraButton(e);return}   // right, middle, back, forward
+  if(e.pointerType!=='mouse'&&pointers.size>=2)return;   // a third finger (or more) does nothing
+  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(isPalm(e)){coverIds.add(e.pointerId);clearTimeout(holdT);holding=false;stopPurrSound();swipeStart=null;checkCover();return}
+  if(covered)return;                    // while covered, other touches are ignored
+  if(pointers.size>=2){                 // second finger: a pinch gesture, not a tap
+    clearTimeout(holdT);holding=false;stopPurrSound();swipeStart=null;
+    clearTimeout(burstT);burst={n:0,x:0,y:0,ok:true};   // the first finger of a two-finger gesture is not a tap burst
+    twoT=performance.now();twoUsed=false;
+    const [p,q]=[...pointers.values()];
+    pinchD0=Math.hypot(p.x-q.x,p.y-q.y);
+    twistA0=Math.atan2(q.y-p.y,q.x-p.x);
+    twoDone=false;
+    return;
+  }
+  swipeStart={x:e.clientX,y:e.clientY,t:performance.now()};
+  countTap(e);
+  const n=performance.now();
+  taps=taps.filter(t=>n-t<2500);taps.push(n);
+  if(taps.length>=5){taps=[];dizzy();return}
+  tapLog=tapLog.filter(t=>n-t<5000);tapLog.push(n);
+  const L=tapLog.length,g1=L>=2?tapLog[L-1]-tapLog[L-2]:0,g2=L>=3?tapLog[L-2]-tapLog[L-3]:0;
+  if(L>=3&&g1<350&&g2<350){sig.last='tickled';snd('tickle');setExp('happy',1200);jitter(700);buzz([12,22,12,22,12,22,12,22,12])}                                         // 3 quick taps: ticklish
+  else if(L>=3&&g1>=600&&g1<=1700&&g2>=600&&g2<=1700){sig.last='annoyed by slow taps';moodAdd(-.04);setExp('annoyed',1500)}          // 3 slow steady taps: annoyed
+  else{
+    const eye=eyeAt(e.clientX,e.clientY);                                                                              // a tap on an eye: it winces
+    if(eye){sig.last='poked '+(eye==='l'?'left':'right')+' eye';snd('poke');setExp(eye==='l'?'wink':'winkR',600);buzz([14])}
+    else setExp('wow',500);
+  }
+  clearTimeout(holdT);
+  holdT=setTimeout(()=>{holding=true;mind.pets++;mind.kinds.touch=(mind.kinds.touch||0)+3;moodAdd(.12);saveMem();setExp('happy',60000);startPurr(30000);purrSound(30000)},700-50*Math.round(5*bond()));   // petting: it purrs while held
+});
+function release(e){
+  unlockAudio();                       // touch counts as a user gesture on release
+  clearTimeout(holdT);
+  const wasLast=pointers.size===1,wasTwo=pointers.size===2&&pointers.has(e.pointerId);
+  pointers.delete(e.pointerId);
+  if(e.type==='pointerup'&&wasTwo&&!twoUsed&&performance.now()-twoT<350){sig.last='two-finger tap';openMenu()}   // two-finger tap: menu
+  if(pointers.size<2)pinchD0=0;
+  coverIds.delete(e.pointerId);checkCover();
+  if(holding){holding=false;stopPurr();stopPurrSound();setExp('happy',1200);if(bond()>=.4)fxEvent('\u{1F496}',50,6);setTimeout(memNote,1400)}
+  // swipe: a quick, long enough movement of a single pointer; eyes look that way
+  if(e.type==='pointerup'&&wasLast&&swipeStart){
+    const dx=e.clientX-swipeStart.x,dy=e.clientY-swipeStart.y,dist=Math.hypot(dx,dy);
+    if(dist>80&&performance.now()-swipeStart.t<400&&!spinT&&!reduceMotion){
+      sig.last='swipe';
+      lookScreen(dx/dist,dy/dist);setExp('curious',700);
+      setTimeout(()=>{if(!spinT&&!sig.padActive&&!sig.tiltActive)look(0,0)},700);
+    }
+  }
+  swipeStart=null;
+}
+addEventListener('pointerup',release);
+addEventListener('pointercancel',release);
+
+/* ---- cursor leaves the window: eyes look toward where it went ---- */
+document.documentElement.addEventListener('mouseleave',e=>{
+  activity('mouse left window');lastPtr=Date.now();
+  if(spinT||reduceMotion||document.hidden)return;
+  lookScreen((e.clientX-innerWidth/2)/(innerWidth/2),(e.clientY-innerHeight/2)/(innerHeight/2));
+  setExp('curious',1200);
+});
+
+/* ---- cursor comes back into the window: wow, and the eyes look at it ---- */
+document.documentElement.addEventListener('mouseenter',e=>{
+  activity('mouse entered window');lastPtr=Date.now();
+  if(document.hidden||covered)return;
+  if(!spinT&&!reduceMotion)lookScreen((e.clientX-innerWidth/2)/(innerWidth/2),(e.clientY-innerHeight/2)/(innerHeight/2));
+  setExp('wow',600);
+});
+
+/* ---- the right click opens the menu, so the browser's own context menu is suppressed
+   (Shift + right click still shows it for developers, and a touch long press never does) ---- */
+addEventListener('contextmenu',e=>{if(!e.shiftKey)e.preventDefault()});
+addEventListener('mousedown',e=>{if(!e.target.closest||!e.target.closest('#menu'))e.preventDefault()});   // no selection, drag or middle-click auto-scroll
+/* ---- browser defaults off: nothing the page receives may also do the browser's own thing ---- */
+const notMenu=e=>!(e.target&&e.target.closest&&e.target.closest('#menu'));
+['auxclick','dblclick','selectstart','dragstart','cut'].forEach(t=>addEventListener(t,e=>{if(notMenu(e))e.preventDefault()}));
+['gesturestart','gesturechange','gestureend'].forEach(t=>addEventListener(t,e=>e.preventDefault()));   // Safari pinch zoom
+addEventListener('touchmove',e=>{if(notMenu(e))e.preventDefault()},{passive:false});                  // no scroll, pull to refresh or swipe back
+
+/* ---- scroll / mouse wheel: eyes look up or down ---- */
+let wheelT=null;
+addEventListener('wheel',e=>{
+  activity('wheel');
+  e.preventDefault();                   // no page scroll and no browser zoom
+  if(e.ctrlKey){sig.last=e.deltaY<0?'ctrl+wheel out':'ctrl+wheel in';setExp(e.deltaY<0?'wow':'squint',700);return}   // trackpad pinch or Ctrl+wheel: like a touch pinch
+  if(spinT||reduceMotion||document.hidden)return;
+  lookScreen(0,Math.sign(e.deltaY)*.8);
+  clearTimeout(wheelT);wheelT=setTimeout(()=>{if(!spinT)look(0,0)},500);
+},{passive:false});
+
+/* ---- keyboard: typing = focus ---- */
+let debug=false;
+const keyTimes=[];
+function toggleDebug(){debug=!debug;hudEl.hidden=!debug;updateHud()}
+function toggleFS(){
+  try{
+    if(document.fullscreenElement){document.exitFullscreen()}
+    else{
+      const el=document.documentElement;
+      const p=(el.requestFullscreen||el.webkitRequestFullscreen||function(){}).call(el);
+      if(p&&p.catch)p.catch(()=>{});
+    }
+  }catch(e){}
+}
+// The menu (Escape, right click or a two-finger tap) has a button for every action and expression,
+// so there are no letter or digit shortcuts.
+const expNames=Object.keys(EXP);
+let caps=false,backs=[];      // Caps Lock state, recent Backspace presses
+function nod(){   // the eyes nod twice (face coordinates); Enter or the nod expression
+  setExp('nod',650,true);
+  if(reduceMotion||spinT)return;
+  look(0,.9);
+  setTimeout(()=>{if(!spinT)look(0,-.3)},180);
+  setTimeout(()=>{if(!spinT)look(0,.9)},360);
+  setTimeout(()=>{if(!spinT)look(0,0)},560);
+}
+// Arrow keys: eyes look in that direction while held (screen directions).
+const ARROW_DIR={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+const heldArrows=new Set();
+function updateArrows(){
+  let x=0,y=0;
+  heldArrows.forEach(k=>{x+=ARROW_DIR[k][0];y+=ARROW_DIR[k][1]});
+  if(!spinT)lookScreen(x*.9,y*.9);
+}
+function manualExp(n){
+  sig.last='key -> '+n;
+  if(n==='dizzy')dizzy();else if(n==='nod')nod();else setExp(n,3000,true);
+}
+addEventListener('keydown',e=>{
+  unlockAudio();
+  activity('keydown:'+e.key);
+  if(e.getModifierState){                       // Caps Lock switched on or off: wow / curious
+    const c=e.getModifierState('CapsLock');
+    if(c!==caps){caps=c;sig.last='caps lock '+(c?'on':'off');setExp(c?'wow':'curious',800)}
+  }
+  const plain=!e.ctrlKey&&!e.metaKey&&!e.altKey;
+  const inUi=!!(e.target&&e.target.closest&&e.target.closest('#menu'));   // a focused menu button keeps Space and Enter
+  // the page owns the keyboard: no scrolling, find-as-you-type or history keys (browser shortcuts with Ctrl, Alt or Cmd and the F keys are left alone)
+  if(plain&&!inUi&&e.key!=='Tab'&&!/^F\d+$/.test(e.key)&&e.preventDefault)e.preventDefault();
+  let shortcut=false;
+  if(plain){
+    if(ARROW_DIR[e.key]){heldArrows.add(e.key);updateArrows();shortcut=true}
+    else if(e.key===' '&&!inUi&&!menuOpen()){          // hold Space: a palm on the screen (peekaboo), like a touch screen
+      shortcut=true;
+      if(!coverIds.has('space')){coverIds.add('space');checkCover()}
+    }
+    else if(e.key==='Escape'){openMenu();shortcut=true}                      // Escape opens or closes the menu (the keyboard way in)
+    else if(e.key==='Enter'&&!inUi){nod();shortcut=true}
+    else if(e.key==='Backspace'){                // 5 presses within 2 s: confused (it still counts as typing)
+      const t=Date.now();backs=backs.filter(x=>t-x<2000);backs.push(t);
+      if(backs.length>=5){backs=[];sig.last='backspace spam';setExp('confused',1500)}
+    }
+  }
+  // shortcut keys do not count as typing
+  if(!shortcut&&!['Shift','Control','Alt','Meta','CapsLock'].includes(e.key))keyTimes.push(Date.now());
+});
+addEventListener('keyup',e=>{
+  if(e.key===' '&&coverIds.delete('space'))checkCover();
+  if(heldArrows.delete(e.key))updateArrows();
+});
+addEventListener('blur',()=>{if(heldArrows.size){heldArrows.clear();updateArrows()}});   // never leave a key "stuck"
+document.addEventListener('fullscreenchange',()=>{
+  sig.last=document.fullscreenElement?'fullscreen':'left fullscreen';setExp('wow',600);
+  if(menuBuilt&&menuOpen())refreshMenu();
+});
+
+/* ====== Menu: a button for everything the keyboard can do, so touch screens can do it too ======
+   Opens with Escape, a right click or a two-finger tap. Closes with Escape, the Close button, a tap on the
+   empty background, or by itself after MENU_HIDE_MS. It sits inside the stage, so it rotates with the face. */
+const menuEl=$('#menu');
+let menuBuilt=false,menuT=null;
+const menuToggles=[];            // [button, function returning whether it is on]
+const menuOpen=()=>!menuEl.hidden;
+function buildMenu(){
+  menuBuilt=true;
+  const cap=t=>{const d=document.createElement('div');d.className='cap';d.textContent=t;return d};
+  const row=()=>{const d=document.createElement('div');d.className='row';return d};
+  const btn=(label,fn,isOn)=>{
+    const b=document.createElement('button');
+    b.type='button';b.textContent=label;
+    b.addEventListener('click',()=>{fn();refreshMenu();armMenuTimer()});
+    if(isOn)menuToggles.push([b,isOn]);
+    return b;
+  };
+  const rSet=row(),rView=row(),rExp=row();
+  rSet.appendChild(btn('Sound',()=>setPref('sound',!prefs.sound),()=>prefs.sound));
+  rSet.appendChild(btn('Haptics',()=>setPref('haptics',!prefs.haptics),()=>prefs.haptics));
+  rSet.appendChild(btn('Mic',()=>{if(micOn)stopMic();else{openMenu(false);startMic()}},()=>micOn));   // switching a sensor on closes the menu: the open menu blocks the face, and you want to see it react
+  rSet.appendChild(btn('Cam',()=>{if(camOn)stopCam();else{openMenu(false);startCam()}},()=>camOn));
+  rView.appendChild(btn('Fullscreen',toggleFS,()=>!!document.fullscreenElement));
+  rView.appendChild(btn('Rotate left',()=>rotate(-1)));
+  rView.appendChild(btn('Rotate right',()=>rotate(1)));
+  rView.appendChild(btn('Info',()=>{openMenu(false);showInfo()}));
+  rView.appendChild(btn('Debug',toggleDebug,()=>debug));
+  rView.appendChild(btn('Close',()=>openMenu(false)));
+  // grouped by mood, mirrored pairs side by side; anything not listed here is added at the end
+  const order=['neutral','happy','sad','wow','curious','curiousR','confused','confusedR','wink','winkR','scared','annoyed','squint','focus','dizzy','tired','sleepy','sleep','nod'];
+  order.concat(expNames.filter(n=>order.indexOf(n)<0)).filter(n=>expNames.indexOf(n)>=0).forEach(n=>rExp.appendChild(btn(n,()=>{openMenu(false);manualExp(n)})));
+  const brand=document.createElement('div');brand.className='brand';
+  [['b','Eyelyn'],['span','A little robot face that keeps you company. It notices your touch, your voice, the light in the room and how you hold it, and slowly gets to know you.'],['small','MIT License \u00b7 \u00a9 2026 widyahong'],['em','Open this menu: Escape key \u00b7 right click \u00b7 two-finger tap']].forEach(x=>{const el=document.createElement(x[0]);el.textContent=x[1];brand.appendChild(el)});
+  menuEl.appendChild(brand);
+  menuEl.appendChild(cap('Settings (Mic and Cam ask permission)'));menuEl.appendChild(rSet);
+  menuEl.appendChild(cap('View'));menuEl.appendChild(rView);
+  let forgetArmed=0,forgetB=null;
+  forgetB=btn('Forget me',()=>{
+    if(!forgetArmed){forgetArmed=setTimeout(()=>{forgetArmed=0;forgetB.textContent='Forget me'},4000);forgetB.textContent='Tap again to forget';return}
+    clearTimeout(forgetArmed);forgetArmed=0;forgetB.textContent='Forget me';
+    try{['evelyn.memory','evelyn.party'].forEach(k=>localStorage.removeItem(k))}catch(e){}
+    Object.assign(mind,memFresh());saveMem();openMenu(false);sig.last='forgot everything';say('Hello, nice to meet you',3000);
+  });
+  rSet.appendChild(btn('Save memory',exportMem));
+  rSet.appendChild(btn('Load memory',pickMemFile));
+  rSet.appendChild(forgetB);
+  menuEl.appendChild(cap('Expressions'));menuEl.appendChild(rExp);
+}
+function refreshMenu(){menuToggles.forEach(t=>t[0].classList.toggle('on',!!t[1]()))}
+function armMenuTimer(){clearTimeout(menuT);if(menuOpen())menuT=setTimeout(()=>openMenu(false),MENU_HIDE_MS)}
+function openMenu(show){         // no argument = toggle
+  if(show===undefined)show=!menuOpen();
+  if(show&&!menuBuilt)buildMenu();
+  menuEl.hidden=!show;
+  if(show){refreshMenu();armMenuTimer();snd('menu')}else clearTimeout(menuT);
+  sig.last='menu '+(show?'open':'closed');
+  if(!show&&bootPending){bootPending=false;setTimeout(startUp,400)}
+}
+menuEl.addEventListener('pointerdown',e=>{if(e.target===menuEl)openMenu(false)});   // a tap on the empty background closes it
+
+/* ---- clipboard (copy and paste inside the page) ---- */
+addEventListener('copy',e=>{e.preventDefault();sig.last='copy';setExp('wink',1000)});
+addEventListener('paste',e=>{e.preventDefault();sig.last='paste';setExp('wow',700)});
+// dropped files must never open in the tab; there is no reaction to them
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>e.preventDefault());
+
+/* ---- window focus ---- */
+addEventListener('blur',()=>{sig.focused=false;sig.last='window blur';if(!document.hidden)setExp('curious',1200)});
+addEventListener('focus',()=>{sig.focused=true;sig.last='window focus';setExp('wow',500)});
+
+/* ---- orientation / size ---- */
+let wasLandscape=innerWidth>=innerHeight,resizeT=null,resizeTimes=[];
+addEventListener('resize',()=>{
+  const t=Date.now();
+  resizeTimes=resizeTimes.filter(x=>t-x<1000);resizeTimes.push(t);
+  if(resizeTimes.length>=6){resizeTimes=[];sig.last='window resizing';setExp('wow',900)}   // dragging a window edge
+  clearTimeout(resizeT);
+  resizeT=setTimeout(()=>{
+    const l=innerWidth>=innerHeight;
+    if(l!==wasLandscape){wasLandscape=l;sig.last='rotate';setExp('wow',700);if(!spinT)look(Math.random()*2-1,0)}
+  },150);
+});
+
+/* ---- window moved (screenX/Y): eyes lag behind it; thrown around fast = dizzy ---- */
+let winPos={x:window.screenX||0,y:window.screenY||0,t:performance.now()},winT=null,winFast=0,lastWinDizzy=0;
+setInterval(()=>{
+  const n=performance.now(),x=window.screenX||0,y=window.screenY||0;
+  const dx=x-winPos.x,dy=y-winPos.y,dist=Math.hypot(dx,dy),dt=n-winPos.t;
+  winPos={x,y,t:n};
+  sig.winSpeed=dt>0?dist/dt*1000:0;
+  if(dist<8||document.hidden){winFast=0;return}
+  activity('window moved');
+  if(!spinT&&!reduceMotion){
+    lookScreen(-dx/60,-dy/60);
+    clearTimeout(winT);winT=setTimeout(()=>{if(!spinT&&!sig.padActive&&!sig.tiltActive)look(0,0)},500);
+  }
+  if(sig.winSpeed>2500){
+    if(++winFast>=3&&Date.now()-lastWinDizzy>5000){winFast=0;lastWinDizzy=Date.now();sig.last='window thrown around';dizzy()}
+  }else winFast=0;
+},200);
+
+/* ---- tab visible / hidden ---- */
+let ignoreFpsUntil=performance.now()+5000,hiddenAt=0;
+document.addEventListener('visibilitychange',()=>{
+  sig.last=document.hidden?'tab hidden':'tab visible';
+  lastTickAt=Date.now();               // a hidden tab is throttled: that is not "the computer slept"
+  if(document.hidden){hiddenAt=Date.now();override=null;clearTimeout(ovT);show('sleep')}
+  else{
+    if(hiddenAt&&Date.now()-hiddenAt>18e5)setTimeout(()=>greet(Date.now()-hiddenAt),1400);   // back after 30 minutes or more
+    hiddenAt=0;
+    lastAct=Date.now();ignoreFpsUntil=performance.now()+3000;
+    setExp('wow',600);setTimeout(()=>{if(!document.hidden)setExp('happy',1500)},600);
+    lockScreen();
+  }
+});
+
+/* ---- network ---- */
+addEventListener('offline',()=>{sig.last='offline';clearExp();say('No connection')});
+addEventListener('online',()=>{sig.last='online';setExp('happy',2000);say('Back online')});
+if(navigator.connection&&navigator.connection.addEventListener){
+  navigator.connection.addEventListener('change',()=>{sig.last='network changed';setExp('curious',1200)});
+}
+
+/* ---- battery (Chromium) ---- */
+if(navigator.getBattery){
+  navigator.getBattery().then(b=>{
+    const upd=()=>{sig.bat={level:b.level,charging:b.charging,chargingTime:b.chargingTime,dischargingTime:b.dischargingTime}};
+    // content moment when the battery reaches 100% while plugged in (once per charge)
+    const checkFull=()=>{
+      if(b.charging&&b.level>=1){
+        if(!sig.batFull){sig.batFull=true;sig.last='battery full';snd('batfull');setExp('happy',4000);fxEvent('\u{1F50B}',50,6);say('I am full')}
+      }else if(!b.charging||b.level<.98)sig.batFull=false;
+    };
+    upd();
+    sig.batFull=b.charging&&b.level>=1;   // already full at load: no celebration
+    b.addEventListener('chargingchange',()=>{
+      upd();
+      sig.last=b.charging?'charger plugged in':'charger unplugged';
+      if(b.charging){setExp('happy',2500);fxEvent('\u26A1',50,6);say('Charging')}else setExp('curious',1500);
+      checkFull();
+    });
+    b.addEventListener('levelchange',()=>{
+      upd();checkFull();
+      if(!b.charging&&b.level<.15&&!sig.lowSaid){sig.lowSaid=true;snd('batlow');say('Battery low')}
+      else if(b.level>=.2)sig.lowSaid=false;
+    });
+    b.addEventListener('chargingtimechange',upd);
+    b.addEventListener('dischargingtimechange',upd);
+  }).catch(()=>{});
+}
+
+/* ---- light / dark theme ---- */
+const mqDark=matchMedia('(prefers-color-scheme: dark)');
+onMQ(mqDark,e=>{sig.last='theme '+(e.matches?'dark':'light');setExp(e.matches?'happy':'squint',2000)});
+
+/* ---- language & time zone ---- */
+addEventListener('languagechange',()=>{sig.last='language changed';setExp('curious',1500)});
+let tzNow=tz();
+setInterval(()=>{const t=tz();if(t!==tzNow){tzNow=t;sig.last='timezone '+t;setExp('curious',2000)}},60000);
+
+/* ---- gamepad: sticks move the eyes, buttons trigger expressions ---- */
+const PAD_BUTTONS={0:'happy',1:'sad',2:'wink',3:'wow',4:'curious',5:'confused',6:'squint',7:'dizzy'};
+const PAD_DEADZONE=.15;
+let padPrev=[];
+addEventListener('gamepadconnected',()=>{sig.pads++;sig.last='gamepad connected';setExp('wow',900)});
+addEventListener('gamepaddisconnected',()=>{sig.pads=Math.max(0,sig.pads-1);lastPad=null;sig.last='gamepad disconnected';setExp('sad',1500)});
+function pollGamepad(){   // called every animation frame
+  if(!sig.pads||!navigator.getGamepads)return;
+  let pad=null;
+  for(const p of navigator.getGamepads()){if(p&&p.connected){pad=p;break}}
+  if(!pad){lastPad=null;return}
+  lastPad=pad;
+  pad.buttons.forEach((btn,i)=>{
+    const was=padPrev[i];padPrev[i]=btn.pressed;
+    if(btn.pressed&&!was){            // button just pressed
+      activity('gamepad button '+i);
+      const n=PAD_BUTTONS[i];
+      if(n==='dizzy')dizzy();else if(n)setExp(n,1500);
+      if(i===9)toggleDebug();         // Start button
+    }
+  });
+  let x=pad.axes[0]||0,y=pad.axes[1]||0;
+  if(Math.hypot(pad.axes[2]||0,pad.axes[3]||0)>Math.hypot(x,y)){x=pad.axes[2]||0;y=pad.axes[3]||0}   // the stick pushed further wins
+  if(Math.hypot(x,y)>PAD_DEADZONE){
+    if(!sig.padActive){sig.padActive=true;activity('gamepad stick')}
+    lastAct=Date.now();lastPtr=Date.now();
+    if(!spinT)lookScreen(x,y);
+  }else if(sig.padActive){
+    sig.padActive=false;
+    if(!spinT)look(0,0);
+  }
+}
+
+/* ---- audio/video devices ---- */
+try{
+  if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener){
+    navigator.mediaDevices.addEventListener('devicechange',()=>{sig.last='audio/video device changed';setExp('curious',1500)});
+  }
+}catch(e){}
+
+/* ---- device motion: shake = dizzy, tilt = eyes slide, free fall = scared, upside down = dizzy ---- */
+// [screen right, screen down] expressed in device axes (x = right edge, y = top edge), per screen angle
+const SCREEN_AXES={0:[[1,0],[0,-1]],90:[[0,-1],[-1,0]],180:[[-1,0],[0,1]],270:[[0,1],[1,0]]};
+let motionAsked=false,lastMag=0,shakes=0,shakeT=0;
+let gx=0,gy=0,gz=0,fallCount=0,lastFall=0,lastNormalT=0,lastTx=0,lastTy=0;
+function screenAngle(){
+  const a=(screen.orientation&&typeof screen.orientation.angle==='number')?screen.orientation.angle:(window.orientation||0);
+  return ((a%360)+360)%360;
+}
+let stillSince=0,lastPick=0,rockSide=0,rockTimes=[],lastRock=0;
+function onMotion(e){
+  const a=e.accelerationIncludingGravity;
+  if(!a||a.x==null)return;
+  sig.motion='ok';
+  const ax=a.x||0,ay=a.y||0,az=a.z||0,m=Math.hypot(ax,ay,az),n=Date.now();
+  sig.g=m;
+
+  // shake
+  if(Math.abs(m-lastMag)>14){
+    if(n-shakeT>600)shakes=0;
+    shakes++;shakeT=n;
+    if(shakes>=4){shakes=0;activity('shake');dizzy()}
+  }
+  lastMag=m;
+
+  // free fall: the reading collapses to ~0 right after a normal one
+  if(m>6)lastNormalT=n;
+  if(m<2&&n-lastNormalT<400){
+    if(++fallCount>=3&&n-lastFall>3000){fallCount=0;lastFall=n;activity('free fall');setExp('scared',1800)}
+  }else if(m>=2)fallCount=0;
+
+  // gravity direction (low-pass filtered), projected onto the screen plane
+  gx=gx*.85+ax*.15;gy=gy*.85+ay*.15;gz=gz*.85+az*.15;
+  const gm=Math.hypot(gx,gy,gz);
+  if(gm<4)return;                                                       // no usable gravity reading
+  const dx=-TILT_SIGN*gx/gm,dy=-TILT_SIGN*gy/gm,dz=-TILT_SIGN*gz/gm;    // "down" in device axes
+  const axes=SCREEN_AXES[screenAngle()]||SCREEN_AXES[0];
+  const scx=dx*axes[0][0]+dy*axes[0][1];   // +1 = gravity points to the screen's right
+  const scy=dx*axes[1][0]+dy*axes[1][1];   // +1 = gravity points to the screen's bottom
+  // convert to the (possibly manually rotated) face: sy = +1 means the face is upright
+  const fv=toFace(scx,scy),sx=fv[0],sy=fv[1];
+  sig.tilt.x=sx;sig.tilt.y=sy;sig.flat=Math.abs(dz)>.9;
+
+  // upside down for at least 0.6 s
+  if(!sig.flat&&sy<-.75){
+    if(!sig.flipSince)sig.flipSince=n;
+    else if(n-sig.flipSince>600&&!sig.flipped){sig.flipped=true;activity('upside down');setExp('dizzy',1500)}
+  }else{
+    sig.flipSince=0;
+    if(sig.flipped){sig.flipped=false;activity('upright again');setExp('happy',1500)}
+  }
+
+  // picked up: lying still for 2 s, then a clear change in the reading
+  if(Math.abs(m-9.81)<.5){if(!stillSince)stillSince=n}
+  else{
+    if(stillSince&&n-stillSince>2000&&Math.abs(m-9.81)>1.8&&Math.abs(m-9.81)<8&&n-lastPick>8000){lastPick=n;activity('picked up');setExp('wow',900)}
+    stillSince=0;
+  }
+  // rocked: the low side flips left and right a few times in 3 s
+  if(Math.abs(sx)>.2){
+    const side=sx>0?1:-1;
+    if(side!==rockSide){rockSide=side;rockTimes.push(n);while(rockTimes.length&&n-rockTimes[0]>3000)rockTimes.shift();
+      if(rockTimes.length>=4&&n-lastRock>10000){lastRock=n;rockTimes.length=0;activity('rocked');setExp('happy',1800)}}
+  }
+  // tilt: the eyes slide toward the low side, measured from the upright position
+  const tx=sx,ty=sy-1;
+  const canTilt=Date.now()-lastPtr>4000&&!spinT&&!reduceMotion&&!document.hidden&&!sig.typing&&!sig.flipped&&!sig.padActive;
+  const active=!sig.flat&&(Math.abs(tx)>TILT_DEADZONE||Math.abs(ty)>TILT_DEADZONE);
+  if(canTilt){
+    if(active){
+      sig.tiltActive=true;
+      if(Math.abs(tx-lastTx)>.02||Math.abs(ty-lastTy)>.02){
+        if(Math.abs(tx-lastTx)>.12||Math.abs(ty-lastTy)>.12){lastAct=Date.now();sig.last='tilt'}   // a real tilt change counts as activity
+        lastTx=tx;lastTy=ty;if(!camFollowUntil)look(tx*1.2,ty*1.2)}   // while the camera follows someone, it keeps the gaze
+    }else if(sig.tiltActive){sig.tiltActive=false;lastTx=lastTy=0;look(0,0)}
+  }else sig.tiltActive=false;
+}
+let motionPerm='unknown';
+try{   // the debug screen shows whether the browser allows the accelerometer at all
+  if(navigator.permissions&&navigator.permissions.query)
+    navigator.permissions.query({name:'accelerometer'}).then(r=>{motionPerm=r.state;r.onchange=()=>{motionPerm=r.state}}).catch(()=>{motionPerm='not reported'});
+  else motionPerm='not reported';
+}catch(e){motionPerm='not reported'}
+function askMotion(){
+  if(motionAsked||typeof DeviceMotionEvent==='undefined')return;
+  motionAsked=true;
+  if(typeof DeviceMotionEvent.requestPermission==='function'){   // iOS
+    DeviceMotionEvent.requestPermission()
+      .then(r=>{if(r==='granted'){addEventListener('devicemotion',onMotion)}else sig.motion='denied'})
+      .catch(()=>{sig.motion='failed'});
+  }
+}
+if(typeof DeviceMotionEvent!=='undefined'&&typeof DeviceMotionEvent.requestPermission!=='function'){
+  sig.motion='waiting';
+  addEventListener('devicemotion',onMotion);
+}
+
+
+/* ---- compass (Android Chrome, no permission): lying flat on a desk, the eyes keep looking north while the device is turned ---- */
+let lastHeading=null,headT=null;
+function onHeading(e){
+  if(e.alpha==null||(e.type==='deviceorientation'&&!e.absolute))return;   // only absolute (compass based) readings
+  sig.heading=e.alpha;
+  if(lastHeading!==null&&sig.flat&&!document.hidden&&!covered&&!spinT&&!reduceMotion&&!sig.typing&&Date.now()-lastPtr>4000){
+    let d=Math.abs(e.alpha-lastHeading);d=Math.min(d,360-d);
+    if(d>1.5){
+      const a=e.alpha*Math.PI/180;
+      lookScreen(Math.sin(a)*.9,-Math.cos(a)*.9);   // north, as seen from the device's top edge
+      clearTimeout(headT);headT=setTimeout(()=>{if(!spinT&&!sig.padActive)look(0,0)},1500);
+    }
+  }
+  lastHeading=e.alpha;
+}
+addEventListener('deviceorientationabsolute',onHeading);
+addEventListener('deviceorientation',onHeading);
+
+/* ---- keep the screen on ---- */
+let wl=null;
+async function lockScreen(){
+  try{
+    if('wakeLock' in navigator&&document.visibilityState==='visible')wl=await navigator.wakeLock.request('screen');
+  }catch(e){}
+}
+
+/* ---- tab load: FPS & memory ---- */
+let frames=0,fpsStart=performance.now(),lowSec=0;
+(function raf(){frames++;pollGamepad();requestAnimationFrame(raf)})();
+setInterval(()=>{
+  const n=performance.now();
+  sig.fps=frames*1000/(n-fpsStart);frames=0;fpsStart=n;
+  const pm=performance.memory;
+  sig.mem=pm&&pm.jsHeapSizeLimit?pm.usedJSHeapSize/pm.jsHeapSizeLimit:null;
+  if(document.hidden||n<ignoreFpsUntil)lowSec=0;
+  else lowSec=sig.fps<LOW_FPS?lowSec+1:0;
+  sig.lag=lowSec>=3||(sig.mem!==null&&sig.mem>.85)||sig.loopLag>LOOP_LAG_MS;
+},1000);
+
+/* ---- event-loop lag: timer drift complements FPS ---- */
+let loopLast=performance.now();
+setInterval(()=>{
+  const n=performance.now(),drift=Math.min(500,Math.max(0,n-loopLast-200));   // capped so a sleep/wake does not look like lag
+  loopLast=n;
+  if(document.hidden||n<ignoreFpsUntil){sig.loopLag=0;return}
+  sig.loopLag=sig.loopLag*.8+drift*.2;
+},200);
+
+/* ---- storage usage ---- */
+function checkStorage(){
+  if(!navigator.storage||!navigator.storage.estimate)return;
+  navigator.storage.estimate().then(s=>{
+    if(s&&s.quota){sig.storage=s.usage/s.quota;sig.storageFull=sig.storage>STORAGE_FULL}
+  }).catch(()=>{});
+}
+checkStorage();setInterval(checkStorage,300000);
+
+/* ---- page lifecycle: restored from back/forward cache, resumed after freeze ---- */
+addEventListener('pageshow',e=>{if(e.persisted){lastAct=Date.now();sig.last='page restored';setExp('happy',1500)}});
+document.addEventListener('resume',()=>{lastAct=Date.now();sig.last='page resumed';setExp('wow',700)});
+
+/* ---- install / display mode and contrast preference ---- */
+const mqStandalone=matchMedia('(display-mode: standalone)');
+const mqContrast=matchMedia('(prefers-contrast: more)');
+onMQ(mqStandalone,e=>{sig.last='display mode '+(e.matches?'standalone':'browser');setExp('wow',800)});
+onMQ(mqContrast,e=>{sig.last='contrast '+(e.matches?'more':'normal');setExp('squint',1500)});
+
+/* ---- more media queries: reduced data, forced colors, mouse plugged in or removed ---- */
+const mqData=matchMedia('(prefers-reduced-data: reduce)');
+const mqForced=matchMedia('(forced-colors: active)');
+const mqHover=matchMedia('(any-hover: hover)');      // true while some mouse or trackpad is available
+const mqCoarse=matchMedia('(pointer: coarse)');      // true when the main input is a finger
+onMQ(mqData,e=>{sig.last='reduced data '+(e.matches?'on':'off');setExp('curious',1200)});
+onMQ(mqForced,e=>{sig.last='forced colors '+(e.matches?'on':'off');setExp('squint',1500)});
+onMQ(mqHover,e=>{sig.last=e.matches?'mouse connected':'mouse removed';setExp(e.matches?'wow':'sad',1200)});
+
+/* ---- browser zoom or move to another monitor: devicePixelRatio changes ---- */
+function watchDpr(){
+  const mq=matchMedia('(resolution: '+devicePixelRatio+'dppx)');
+  if(!mq.addEventListener)return;
+  mq.addEventListener('change',()=>{sig.last='zoom or monitor changed ('+devicePixelRatio+'x)';setExp('wow',900);watchDpr()},{once:true});
+}
+watchDpr();
+
+/* ---- other Eyelyn tabs (BroadcastChannel: same origin only, so it may not work from file://) ---- */
+const tabId=Math.random().toString(36).slice(2);
+const peers=new Map();                                // other tab id -> last time it was heard
+let bc=null;
+try{
+  bc=new BroadcastChannel('evelyn-face');
+  bc.onmessage=e=>{
+    const m=e.data;
+    if(!m||m.id===tabId)return;
+    if(m.type==='bye'){peers.delete(m.id);sig.last='other tab closed';setExp('sad',1200);return}
+    const known=peers.has(m.id);
+    peers.set(m.id,Date.now());
+    if(m.type==='hello')bc.postMessage({type:'hi',id:tabId});
+    if(!known&&!document.hidden){
+      sig.last='another tab appeared';
+      setExp(m.type==='hello'?'curious':'wink',1500);
+      if(!spinT&&!reduceMotion){lookScreen(1,0);setTimeout(()=>{if(!spinT&&!sig.padActive&&!sig.tiltActive)look(0,0)},1500)}
+    }
+  };
+  bc.postMessage({type:'hello',id:tabId});
+  setInterval(()=>{
+    bc.postMessage({type:'ping',id:tabId});
+    const n=Date.now();peers.forEach((t,id)=>{if(n-t>15000)peers.delete(id)});
+  },5000);
+  addEventListener('pagehide',()=>{try{bc.postMessage({type:'bye',id:tabId})}catch(e){}});
+}catch(e){bc=null}
+
+const dayKey=d=>d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();
+
+/* ---- memory file: save it as a small file and load it on another device. Nothing is sent anywhere. ---- */
+const memFile=document.createElement('input');
+memFile.type='file';memFile.accept='.json,application/json';memFile.hidden=true;
+function pickMemFile(){if(!memFile.parentNode)document.body.appendChild(memFile);memFile.click()}   // added to the page only when needed (some browsers need it there)
+function exportMem(){
+  saveMem();
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify({app:'eyelyn',version:1,memory:mind})],{type:'application/json'}));
+  a.download='eyelyn-memory.json';
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  sig.last='memory saved to a file';
+}
+// only known fields with sane values are taken from a file
+function cleanMem(m){
+  const d=memFresh(),num=(v,lo,hi,def)=>typeof v==='number'&&isFinite(v)?Math.max(lo,Math.min(hi,v)):def,now=Date.now();
+  d.first=num(m.first,0,now,d.first);d.last=num(m.last,0,now,0);d.moodAt=num(m.moodAt,0,now,0);d.mood=num(m.mood,-1,1,.2);
+  ['pets','mins','bestStreak','longAway','n','streak'].forEach(k=>{d[k]=num(m[k],0,1e8,0)});
+  d.day=typeof m.day==='string'?m.day.slice(0,12):'';
+  if(Array.isArray(m.hours)&&m.hours.length===24)d.hours=m.hours.map(v=>num(v,0,1e6,0));
+  if(m.exps&&typeof m.exps==='object')LEARN.forEach(k=>{d.exps[k]=num(m.exps[k],0,1e8,0)});
+  if(m.kinds&&typeof m.kinds==='object')Object.keys(d.kinds).forEach(k=>{d.kinds[k]=num(m.kinds[k],0,1e8,0)});
+  if(m.said&&typeof m.said==='object')Object.keys(m.said).slice(0,40).forEach(k=>{if(/^[a-z]\d{1,5}$/.test(k))d.said[k]=1});
+  return d;
+}
+memFile.addEventListener('change',()=>{
+  const f=memFile.files&&memFile.files[0];memFile.value='';
+  if(!f||f.size>200000)return;
+  const r=new FileReader();
+  r.onload=()=>{
+    let c=null;
+    try{const j=JSON.parse(r.result);if(j&&j.app==='eyelyn'&&j.memory&&typeof j.memory==='object')c=cleanMem(j.memory)}catch(e){}
+    openMenu(false);
+    if(!c){sig.last='memory file not accepted';say('Not a memory file',2500);return}
+    Object.assign(mind,c);habitKAt=0;saveMem();sig.last='memory loaded from a file';say('Memory loaded',2500);
+  };
+  r.readAsText(f);
+});
+
+/* ---- memory (localStorage evelyn.memory): what Eyelyn slowly learns about you. Stays on this device, nothing is sent. ---- */
+const memFresh=()=>({first:Date.now(),hours:new Array(24).fill(0),pets:0,mins:0,bestStreak:0,longAway:0,said:{},n:0,last:0,streak:0,day:'',exps:{},mood:.2,moodAt:0,kinds:{touch:0,sound:0,motion:0,sight:0,key:0}});
+const mind=(()=>{
+  const d=memFresh();
+  try{
+    const o=JSON.parse(localStorage.getItem('evelyn.memory'));
+    if(o&&typeof o==='object'){Object.assign(d,o);if(!Array.isArray(d.hours)||d.hours.length!==24)d.hours=new Array(24).fill(0);if(!d.said||typeof d.said!=='object')d.said={};if(!d.exps||typeof d.exps!=='object')d.exps={};if(!d.kinds||typeof d.kinds!=='object')d.kinds={touch:0,sound:0,motion:0,sight:0,key:0}}
+  }catch(e){}
+  return d;
+})();
+// this visit: when was the last one, and is it the first today? Also keeps the day streak.
+const session=(()=>{
+  const prev=mind.last,now=new Date(),today=dayKey(now),fresh=mind.day!==today;
+  if(fresh){mind.streak=(mind.day===dayKey(new Date(now.getTime()-864e5))?(mind.streak||0)+1:1);mind.day=today}
+  mind.n++;mind.last=now.getTime();
+  return{prev,fresh};
+})();
+function saveMem(){try{localStorage.setItem('evelyn.memory',JSON.stringify(mind))}catch(e){}}
+// the hour you usually show up: learned from the hour of every visit (counted once, at start)
+const memTotal=()=>mind.hours.reduce((a,b)=>a+b,0);
+const habit=(()=>{
+  const hr=new Date().getHours(),total=memTotal(),here=mind.hours[hr]+mind.hours[(hr+23)%24]+mind.hours[(hr+1)%24];   // this hour and its neighbours
+  const r=total>=6?(here/total>=.4?'usual':here/total<=.05&&(hr<5||hr>=23)?'late':''):'';
+  mind.hours[hr]++;
+  if(session.prev&&Date.now()-session.prev>1728e5)moodAdd(-.25);else moodAdd(.05);   // long away: a bit gloomy, otherwise glad you came
+  mind.bestStreak=Math.max(mind.bestStreak||0,mind.streak);
+  if(session.prev)mind.longAway=Math.max(mind.longAway||0,Math.floor((Date.now()-session.prev)/864e5));
+  saveMem();
+  return r;
+})();
+const usualHours=()=>{const t=memTotal();if(t<6)return 'still learning';const top=mind.hours.map((c,i)=>[c,i]).sort((a,b)=>b[0]-a[0]).slice(0,2).filter(x=>x[0]/t>=.15).map(x=>x[1]+'h');return top.join(', ')||'no pattern'};
+const daysTogether=()=>Math.floor((Date.now()-mind.first)/864e5)+1;
+const yearsTogether=()=>{const a=new Date(mind.first),n=new Date();let y=n.getFullYear()-a.getFullYear();if(n.getMonth()<a.getMonth()||(n.getMonth()===a.getMonth()&&n.getDate()<a.getDate()))y--;return y};
+const isAnniversary=()=>{const a=new Date(mind.first),n=new Date();return a.getMonth()===n.getMonth()&&a.getDate()===n.getDate()&&yearsTogether()>=1};
+const memNotes=[   // [key, enough?, caption]: each is said once in a lifetime, when Eyelyn is calm
+  ['m60',()=>mind.mins>=60,'1 hour together'],['m600',()=>mind.mins>=600,'10 hours together'],['m3000',()=>mind.mins>=3000,'50 hours together'],['m6000',()=>mind.mins>=6000,'100 hours together'],
+  ['p10',()=>mind.pets>=10,'10 pets'],['p50',()=>mind.pets>=50,'50 pets'],['p100',()=>mind.pets>=100,'100 pets!'],['p500',()=>mind.pets>=500,'500 pets!!'],
+  ['d7',()=>daysTogether()>=7,'1 week together'],['d30',()=>daysTogether()>=30,'1 month together'],['d100',()=>daysTogether()>=100,'100 days together']
+];
+function memNote(){
+  if(document.hidden||covered||override||cur==='sleep'||!infoEl.hidden||menuOpen())return;
+  for(const n of memNotes)if(!mind.said[n[0]]&&n[1]()){mind.said[n[0]]=1;saveMem();sig.last='memory: '+n[2];setExp('happy',1800);say(n[2],3200);fxEvent({m:'\u231B',p:'\u{1F43E}',d:'\u{1F388}'}[n[0][0]]||'\u{1F496}',50,6);return}
+}
+setInterval(()=>{if(!document.hidden){mind.mins++;saveMem();memNote()}},60000);     // time together: minutes the page was visible
+document.addEventListener('visibilitychange',()=>{if(document.hidden)saveMem()});
+
+/* ====== Companion graphics ======
+   Emoji that appear for a moment next to the eyes and fade away, so the face stays plain the rest of the
+   time. They are not tied to one expression: each expression has a pool and one emoji is picked at
+   random (a sad face may get a tear, a rain cloud or a broken heart). Events can send their own emoji
+   too (battery full, charger, the hour). Falling snow, leaves and confetti show on seasonal and special
+   days. Nothing is permanent, so nothing stays lit in one place. Emoji are drawn by the system font, so
+   their look depends on the device (that is the point: colored, no files). */
+var fxReady=false;
+const fxEl=$('#fx');
+const canFx=()=>!menuOpen()&&!reduceMotion&&!document.hidden&&!covered&&infoEl.hidden;
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+// emoji: the character; x, y: percent of the face area; anim: up | pop | drip; o: size (fraction of the face), dur, wait (seconds)
+function fx(emoji,x,y,anim,o){
+  o=o||{};
+  if(fxEl.children.length>60)return;
+  const el=document.createElement('span'),dur=o.dur||2,wait=o.wait||0;
+  el.className='ic '+anim;
+  el.textContent=emoji;
+  el.style.setProperty('font-size','calc(var(--R)*'+(o.size||.08)+')');
+  if(o.color){el.style.color=o.color;el.style.fontWeight='700';el.style.fontFamily='system-ui,sans-serif';el.style.letterSpacing='0';el.style.textShadow='0 1px 2px rgba(0,0,0,.85)'}   // coloured text stays readable on the white eyes and on black
+  el.style.setProperty('left',x+'%');el.style.setProperty('top',y+'%');
+  el.style.setProperty('--d',dur+'s');el.style.setProperty('--w',wait+'s');
+  fxEl.appendChild(el);
+  setTimeout(()=>{try{fxEl.removeChild(el)}catch(e){}},(dur+wait)*1000+300);
+}
+// a slot is a place next to the eyes plus a pool of emoji to choose from
+const SLOT=(pool,x,y,anim,size,dur,wait)=>({pool,x,y,anim,size,dur,wait});
+const ZZZ=[SLOT(['\u{1F4A4}','\u{1F634}','\u{1F319}'],74,18,'up',.09,2.6,0)];
+const FX_LIST={
+  sleepy:{every:3500,slots:ZZZ},
+  sleep:{every:3500,slots:ZZZ},
+  confused:{slots:[SLOT(['\u2753','\u{1F914}','\u{1F4AD}'],80,10,'pop',.11,1.8,0)]},
+  confusedR:{slots:[SLOT(['\u2753','\u{1F914}','\u{1F4AD}'],10,10,'pop',.11,1.8,0)]},
+  scared:{slots:[SLOT(['\u2757','\u{1F631}','\u{1F47B}'],46,4,'pop',.11,1.6,0),SLOT(['\u{1F4A6}','\u{1F613}'],84,18,'drip',.07,1.8,.15)]},
+  tired:{every:5000,slots:[SLOT(['\u{1F4A7}','\u{1F971}','\u2615','\u{1F50B}'],80,14,'drip',.07,2.4,0)]},
+  sad:{every:2800,slots:[SLOT(['\u{1F4A7}','\u{1F327}\uFE0F','\u{1F494}'],24,56,'drip',.07,2.6,0)]},
+  happy:{slots:[SLOT(['\u2728','\u{1F496}','\u2B50','\u{1F3B6}','\u{1F338}'],84,12,'pop',.09,1.6,0),SLOT(['\u2728','\u{1F495}','\u{1F31F}'],8,22,'pop',.06,1.6,.25)]},
+  wink:{slots:[SLOT(['\u2728','\u{1F48B}','\u{1F61C}'],82,14,'pop',.08,1.4,0)]},
+  annoyed:{slots:[SLOT(['\u{1F4A2}','\u{1F624}'],82,12,'pop',.09,1.6,0)]},
+  dizzy:{slots:[SLOT(['\u{1F4AB}','\u{1F300}','\u2B50'],50,4,'pop',.09,1.8,0)]}
+};
+let fxLast=0;
+// emoji that come from what it knows about you (streak, pets, time together, usual hour, weekday ...)
+function memEmoji(n){
+  const e=[],b=bond(),wd=new Date().getDay(),hr=hour(),pets=mind.pets,days=daysTogether();
+  const add=(...a)=>a.forEach(x=>e.push(x));
+  if(n==='happy'){
+    if(mind.streak>=7)add('\u{1F3C6}','\u{1F525}');else if(mind.streak>=3)add('\u{1F525}');
+    if(pets>=50)add('\u{1F970}');else if(pets>=10)add('\u{1F43E}');
+    if(b>=.6)add('\u{1F49E}','\u{1FAF6}');else if(b>=.3)add('\u{1F49B}');
+    if(days>=30)add('\u{1F388}');
+    if(mind.mins>=600)add('\u231B');
+    if(habit==='usual')add('\u{1F570}\uFE0F');
+    if(wd===5)add('\u{1F389}');if(wd===0||wd===6)add('\u{1F6CB}\uFE0F','\u{1F973}');
+  }else if(n==='wink'){
+    add('\u{1F609}');if(b>=.5)add('\u{1F618}');if(pets>=50)add('\u{1F60F}');if(wd===5)add('\u{1F378}');
+  }else if(n==='wow'){
+    if(session.fresh)add('\u{1F31E}');if(mind.n>=50)add('\u{1F929}');if(mind.n>=10)add('\u{1F440}');if(days>=7)add('\u{1F4AB}');
+  }else if(n==='curious'||n==='curiousR'){
+    add('\u{1F9D0}');if(topExp().indexOf('curious')===0)add('\u{1F52D}');if(mind.n<5)add('\u{1F50E}');if(b<.2)add('\u{1F44B}');
+  }else if(n==='confused'||n==='confusedR'){
+    add('\u{1F9E9}');if(wd===1)add('\u{1F636}\u200D\u{1F32B}\uFE0F');if(habit==='late')add('\u{1F989}');
+  }else if(n==='sad'){
+    if(b>=.5)add('\u{1F97A}','\u{1FAC2}');if(session.prev&&Date.now()-session.prev>864e5)add('\u{1F494}');if(mind.longAway>=3)add('\u{1F4C5}');
+  }else if(n==='sleepy'||n==='sleep'||n==='tired'){
+    if(habit==='late'||hr>=23||hr<4)add('\u{1F6CC}','\u{1F989}');if(b>=.4)add('\u{1F9F8}');if(wd===1)add('\u{1F62E}\u200D\u{1F4A8}');if(mind.mins>=600)add('\u{1FAAB}');
+  }else if(n==='scared'){
+    if(b>=.5)add('\u{1FAC2}','\u{1F91D}');
+  }else if(n==='annoyed'){
+    if(b>=.5)add('\u{1F644}');if(pets>=50)add('\u{1F624}');
+  }else if(n==='dizzy'){
+    add('\u{1F3A1}');if(b>=.5)add('\u{1F92A}');
+  }
+  const pp=persona(),mm=moodNow();
+  if(n==='happy'){if(mm>.5)add('\u{1F308}','\u{1F31E}');if(pp==='lively')add('\u{1F389}','\u{1F388}','\u{1F31F}');if(pp==='calm')add('\u2615','\u{1F343}')}
+  if((n==='sad'||n==='tired'||n==='sleepy')&&mm<-.2)add('\u{1F327}\uFE0F','\u2601\uFE0F','\u{1F614}');
+  if((n==='curious'||n==='curiousR')&&pp==='calm')add('\u{1F4DA}');
+  return e;
+}
+function pickFx(pool,n){
+  const m=memEmoji(n);
+  if(m.length&&Math.random()<.3+.4*bond())return pick(m);   // the closer you are, the more of its emoji come from what it knows about you   // the emoji follows what it knows about you: friends see hearts, and your favorite expression gets its first (signature) emoji more often
+  if(n==='happy'&&Math.random()<bond()*.5+(persona()==='warm'?.2:0))return '\u{1F496}';
+  if(Math.random()<.3&&topExp().indexOf(n+' ')===0)return pool[0];
+  return pick(pool);
+}
+function fxFor(n,entering){
+  const d=FX_LIST[n];
+  if(!d||!canFx())return;
+  const t=Date.now();
+  if(!entering&&(!d.every||t-fxLast<d.every))return;   // repeated icons only for long states (sleepy, sad ...)
+  if(entering&&t-fxLast<600)return;                    // never a burst of icons
+  fxLast=t;
+  d.slots.forEach(sl=>fx(pickFx(sl.pool,n),sl.x,sl.y,sl.anim,{size:sl.size,dur:sl.dur,wait:sl.wait}));
+}
+function fxTick(){fxFor(cur,false)}
+// event emoji, independent of the expression (battery full, charger, the hour ...)
+function fxEvent(emoji,x,y,anim){if(canFx())fx(emoji,x,y,anim||'pop',{size:.09,dur:2})}
+// Short caption under the eyes (English), shown for ms milliseconds
+const sayEl=$('#say');
+let sayT=null;
+function say(text,ms){
+  if(!CAPTIONS||!text||!canFx())return;
+  sayEl.textContent=text;sayEl.classList.add('on');
+  clearTimeout(sayT);sayT=setTimeout(()=>sayEl.classList.remove('on'),ms||2600);
+}
+// Greeting by the time of day (on start up, and when the tab comes back after a long time)
+function greet(away){
+  const h=hour();
+  const mine=away>6048e5?'Long time no see':away>1728e5?'Missed you':habit==='usual'&&session.fresh?'Right on time':habit==='late'?'Up late today?':'';
+  const part=h>=5&&h<12?['Good morning','\u2615']:h>=12&&h<17?['Good afternoon','\u{1F324}\uFE0F']:h>=17&&h<22?['Good evening','\u{1F306}']:['Good night','\u{1F319}'];
+  say(mine||(away>864e5?'Welcome back':part[0]),3000);
+  fxEvent({'Long time no see':'\u{1F440}','Missed you':'\u{1F97A}','Right on time':'\u23F0','Up late today?':'\u{1F989}'}[mine]||part[1],50,6);
+}
+// Falling emoji: 'snow', 'leaf' or 'confetti'
+const RAIN={snow:['\u2744\uFE0F'],leaf:['\u{1F342}','\u{1F341}'],confetti:['\u{1F389}','\u{1F38A}','\u2728','\u{1F388}']};
+function rain(kind,count){
+  if(!canFx())return;
+  if(kind==='confetti')snd('sparkle');
+  for(let i=0;i<count;i++){
+    const el=document.createElement('span'),r=Math.random,dur=5+r()*4,wait=r()*3;
+    el.className='ic fall';
+    el.textContent=pick(RAIN[kind]);
+    el.style.setProperty('font-size','calc(var(--R)*'+(.035+r()*.025)+')');
+    el.style.setProperty('left',(r()*94)+'%');el.style.setProperty('top','-6%');
+    el.style.setProperty('--d',dur+'s');el.style.setProperty('--w',wait+'s');
+    el.style.setProperty('--dx',((r()-.5)*(kind==='snow'?10:30))+'vmin');
+    el.style.setProperty('--rot',(kind==='snow'?0:(r()*720-360))+'deg');
+    fxEl.appendChild(el);
+    setTimeout(()=>{try{fxEl.removeChild(el)}catch(e){}},(dur+wait)*1000+300);
+  }
+}
+fxReady=true;
+
+/* ---- typing rate, hourly chime (called every 0.5 s) ---- */
+let lastHour=hour(),lastTickAt=Date.now();
+function wokeUp(){   // the computer slept and came back while this tab stayed visible
+  lastAct=Date.now();
+  sig.last='woke from sleep';
+  setExp('sleepy',1000);
+  setTimeout(()=>setExp('wow',700),1000);
+  say('Hello again');
+}
+function tickSignals(){
+  const n=Date.now();
+  if(n-lastTickAt>WAKE_GAP&&!document.hidden)wokeUp();
+  lastTickAt=n;
+  while(keyTimes.length&&n-keyTimes[0]>3000)keyTimes.shift();
+  sig.typeRate=keyTimes.length/3;
+  const t=keyTimes.length>=TYPING_KEYS;
+  if(t!==sig.typing){
+    sig.typing=t;sig.last=t?'typing started':'typing stopped';
+    if(!spinT&&!reduceMotion)look(0,t?.7:0);
+  }
+  sig.speed*=.6;
+  sig.focused=document.hasFocus();
+  infoTick();
+  fxTick();
+  const h=hour();
+  if(h!==lastHour){
+    lastHour=h;
+    if(!document.hidden&&cur!=='sleep'){sig.last='hour chime '+h+':00';snd('hour');setExp('wink',1200);fxEvent('\u23F0',50,6);say('It is '+((h%12)||12)+" o'clock")}
+  }
+}
+
+/* ====== Idle behavior: blinking, glancing, celebrating ====== */
+function eyesBlink(){
+  if(cur!=='sleep'){
+    eyesEl.classList.add('blink');
+    setTimeout(()=>eyesEl.classList.remove('blink'),130);
+    if(Math.random()<.2)setTimeout(()=>{eyesEl.classList.add('blink');setTimeout(()=>eyesEl.classList.remove('blink'),130)},260);
+  }
+  setTimeout(eyesBlink,2000+Math.random()*4000);
+}
+function glance(){
+  if(!reduceMotion&&cur!=='sleep'&&cur!=='dizzy'&&!sig.typing&&!spinT&&!sig.tiltActive&&!sig.padActive&&Date.now()-lastPtr>4000){
+    const r=Math.random();
+    if(r<.55)look(Math.random()*2-1,(Math.random()*2-1)*.6);
+    else if(r<.7&&!override){const e=idleExp();if(e)setExp(e,1600);else look(0,0)}   // on its own it shows what you taught it
+    else look(0,0);
+  }
+  setTimeout(glance,idle()>60?1200+Math.random()*2200:2500+Math.random()*4500);   // bored: glances around more often
+}
+function celebrate(){   // special dates / Friday evening: happy or winking; full moon at night: gazes up
+  if(!document.hidden&&cur==='neutral'&&!override&&!menuOpen()){
+    const dk=new Date().toDateString();
+    let seen='';try{seen=localStorage.getItem('evelyn.party')||''}catch(e){}
+    if((specialToday()||fridayEve()||seasonStart())&&seen!==dk){
+      try{localStorage.setItem('evelyn.party',dk)}catch(e){}
+      setExp(Math.random()<.5?'happy':'wink',1500);
+      if(specialToday()||seasonStart())rain('confetti',22);
+      if(specialToday())say(specialToday(),3000);else if(seasonStart())say('New season: '+season(),3000);else say('Happy Friday',3000);
+    }else if(season()&&Math.random()<.1){
+      seasonMood();
+    }else if(fullMoonNight()&&!spinT&&!reduceMotion){
+      sig.last='full moon';
+      setExp('wow',1500);lookScreen(0,-.9);
+      setTimeout(()=>{if(!spinT&&!sig.padActive&&!sig.tiltActive)look(0,0)},2500);
+    }
+  }
+  setTimeout(celebrate,40000+Math.random()*30000);
+}
+
+/* ====== Daydream: now and then Eyelyn thinks of something on its own ======
+   Every 30 to 90 seconds, when it is calm (awake, neutral, nobody typing, no other reaction), the eyes
+   glance toward a corner and an emoji appears there. The emoji comes from the situation: time of day,
+   season, special day, low battery, weak network, or just a general thought. */
+function daydreamPool(){
+  const h=hour(),mi=new Date().getMinutes(),se=season(),b=sig.bat,c=navigator.connection;
+  const ctx=[];
+  if(h>=5&&h<10)ctx.push('\u2615');
+  if(h>=11&&h<14)ctx.push('\u{1F37D}\uFE0F');
+  if(h>=22||h<4)ctx.push('\u{1F319}');
+  if(mi>=55)ctx.push('\u23F0');
+  if(se)ctx.push({winter:'\u2744\uFE0F',spring:'\u{1F338}',summer:'\u2600\uFE0F',autumn:'\u{1F342}'}[se]);
+  if(specialToday())ctx.push('\u{1F389}');
+  if(b&&!b.charging&&b.level<.3)ctx.push('\u{1F50B}');
+  if(c&&['slow-2g','2g','3g'].includes(c.effectiveType))ctx.push('\u{1F4F6}');
+  if(mind.streak>=3)ctx.push('\u{1F525}');
+  if(mind.pets>=10)ctx.push('\u{1F43E}');
+  if(bond()>=.4)ctx.push('\u{1F49E}');
+  if(habit==='usual')ctx.push('\u{1F570}\uFE0F');
+  if(mind.mins>=600)ctx.push('\u231B');
+  if(daysTogether()>=30)ctx.push('\u{1F388}');
+  const wd=new Date().getDay();
+  if(wd===1)ctx.push('\u{1F4AA}');else if(wd===5)ctx.push('\u{1F389}');else if(wd===0||wd===6)ctx.push('\u{1F6CB}\uFE0F');
+  const fav=topExp().split(' ')[0],favE={happy:'\u{1F60A}',wink:'\u{1F609}',wow:'\u{1F62E}',curious:'\u{1F9D0}',curiousR:'\u{1F9D0}',winkR:'\u{1F609}'}[fav];
+  if(favE)ctx.push(favE);                      // the expression you cause most often
+  if(moodNow()>.5)ctx.push('\u{1F308}');else if(moodNow()<-.2)ctx.push('\u2601\uFE0F');
+  const general=['\u{1F4AD}','\u{1F3B5}','\u{1F440}','\u2728'];
+  return ctx.concat(ctx,general);   // situation emoji count double, so they come up more often
+}
+var lastQuirk=0,quirkToken=0,boredSaid=false;
+// calm = awake, neutral, nobody typing, no other reaction running, and nothing playful in the last 15 seconds
+const calmNow=()=>!menuOpen()&&cur==='neutral'&&!override&&!sig.typing&&!spinT&&!sig.padActive&&!sig.tiltActive&&idle()<tSleepy()&&Date.now()-fxLast>8000&&Date.now()-lastQuirk>15000;
+function daydream(force){
+  if(!(force||calmNow())||!canFx())return;
+  lastQuirk=Date.now();
+  const left=Math.random()<.5,x=left?10:80,y=12;
+  look((left?-1:1)*.8,-.7);                      // the eyes glance toward where the thought will appear
+  setTimeout(()=>{if(canFx()){fxLast=Date.now();snd('daydream');fx(pick(daydreamPool()),x,y,'pop',{size:.09,dur:2.4})}},700);
+  setTimeout(()=>{if(!spinT&&!sig.padActive&&!sig.tiltActive&&!sig.typing)look(0,0)},2600);
+}
+/* ====== Fidgets and boredom: little things it does on its own, like a blink ======
+   A yawn, a sneeze or a stretch now and then. After a minute without any contact it gets bored: it
+   asks "Anyone there?", glances around more often and yawns more, until it nods off at IDLE_SLEEPY. */
+function fidget(kind,force){
+  if(!(force||calmNow())||!canFx())return;
+  lastQuirk=Date.now();
+  const tk=++quirkToken;
+  const later=(f,ms)=>setTimeout(()=>{if(tk===quirkToken)f()},ms);   // dropped if anything touched it meanwhile
+  snd(kind);                                      // yawn, sneeze or stretch has its own sound
+  if(kind==='yawn'){
+    setExp('squint',1500);say('*yawn*',2400);fxEvent('\u{1F971}',50,8);
+    later(()=>setExp('sleepy',1300),1500);
+  }else if(kind==='sneeze'){
+    setExp('squint',700);look(0,.3);
+    later(()=>{setExp('wow',500);jitter(350);say('Achoo!',1800);fxEvent('\u{1F927}',50,8)},700);
+  }else{   // stretch
+    look(0,-.9);setExp('squint',900);say('*stretch*',2200);fxEvent('\u{1F646}',50,8);
+    later(()=>{setExp('wow',600);look(0,.35)},900);
+    later(()=>look(0,0),1700);
+  }
+}
+function fidgetLoop(){
+  const i=idle();
+  if(calmNow()&&canFx()){
+    if(i>60&&!boredSaid){boredSaid=true;lastQuirk=Date.now();say('Anyone there?',2800);fxEvent('\u{1F97A}',50,8)}
+    else fidget(i>100&&Math.random()<.7?'yawn':pick(['yawn','sneeze','stretch']));
+  }
+  setTimeout(fidgetLoop,i>60?12000+Math.random()*13000:30000+Math.random()*40000);
+}
+// dreams: while it sleeps, an emoji of what you do most often (and of its mood) floats up now and then
+const DREAM_E={happy:'\u{1F60A}',wink:'\u{1F609}',winkR:'\u{1F609}',wow:'\u{1F62E}',curious:'\u{1F9D0}',curiousR:'\u{1F9D0}',confused:'\u{1F914}',confusedR:'\u{1F914}',squint:'\u{1F611}',scared:'\u{1F631}',annoyed:'\u{1F624}',dizzy:'\u{1F635}',sad:'\u{1F622}'};
+function dreamPool(){
+  const l=LEARN.map(n=>[n,mind.exps[n]||0]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]).slice(0,3).map(x=>DREAM_E[x[0]]).filter(Boolean);
+  return l.concat(l,memEmoji(moodNow()<-.2?'sad':'happy'),['\u{1F4AD}','\u{1F319}','\u2728']);
+}
+function dream(force){
+  if((force||cur==='sleep')&&!menuOpen()&&!document.hidden&&!reduceMotion)fx(pick(dreamPool()),12+Math.random()*76,18+Math.random()*50,'up',{size:.09,dur:3.4});
+}
+function dreamLoop(){dream(false);setTimeout(dreamLoop,20000+Math.random()*25000)}
+function daydreamLoop(){daydream(false);setTimeout(daydreamLoop,30000+Math.random()*60000)}
+
+/* ====== Microphone (optional: only the Mic button in the menu asks for it) ======
+   Nothing is recorded, stored, played back or sent anywhere: the signal goes into analyser nodes that are
+   never connected to the speakers, and only a few numbers (how strong three frequency bands are right
+   now) are read, 40 times a second.
+   How it listens: everything is measured in dB ABOVE THE BACKGROUND of each band, so it works the same on
+   a quiet or a poor microphone and does not depend on the absolute volume. The background of a band falls
+   quickly when it gets quieter and rises only very slowly (about 25 s), so a fan that was switched on is
+   learned, but a voice is not.
+   Bands: low (50-200 Hz: wind, blowing, bumps), voice (300-3000 Hz) and high-mid (2000-6000 Hz: the click
+   of a clap or a finger snap).
+   - Clap or finger snap: the high-mid band jumps by MIC_ONSET_DB or more within one 25 ms step (a clap or a
+     snap does that, the 's' of a word grows more slowly). Snap = mostly high frequencies, clap = broader.
+     1 clap = wow, 2 claps = happy, 4 within 2.5 s = applause (confetti). A very loud bang = startled.
+   - Voice: the voice band is at least MIC_VOICE_DB above the background in at least 45% of the last 1.5 s,
+     and it varies (speech does, a steady fan does not), and it is not mostly low frequency (wind).
+     After 0.8 s = curious, and it stays awake while someone talks.
+   - A stereo microphone also makes the eyes glance toward the louder side.
+   The browser shows its own microphone indicator while this is on, and it stays off after a reload until
+   the button is pressed again. */
+let micOn=false,micStream=null,micSrc=null,micAn=null,micT=null,micAsk=false;
+let micSplit=null,micAnL=null,micAnR=null,micCh=1,micInfo='',micBins=null;
+let micFloor={low:null,voice:null,hm:null},micRel={low:0,voice:0,hm:0},micPrevHm=0,micStart=0,micSideDb=0;
+let micVHist=[],micVoiceFrac=0,micVoiceSd=0,micVoiceSince=0,micVoiceLast=0,micVoiceOn=false,micLastVoice=0;
+let micCand=null,micHid=false,micPeak={hm:0,onset:0,voice:0,at:0},micClaps=[],micLastTrans=0,micLastApp=0,micLoudSince=0,micLastLoud=0,micLastEvt={txt:'-',at:0};
+const MIC_BANDS={low:[50,200],voice:[300,3000],hm:[2000,6000]};
+function micBands(an){   // strength of each band in dB (full scale = 0 dB)
+  if(!an._f)an._f=new Float32Array(an.frequencyBinCount);
+  an.getFloatFrequencyData(an._f);
+  const f=an._f,out={};
+  for(const k in micBins){
+    const b=micBins[k];let p=0;
+    for(let i=b[0];i<=b[1];i++){const d=f[i]>-120?f[i]:-120;p+=Math.pow(10,d/10)}
+    out[k]=10*Math.log10(p/(b[1]-b[0]+1));
+  }
+  return out;
+}
+async function startMic(){
+  if(micOn||micAsk)return micOn;
+  micAsk=true;
+  try{
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('unsupported');
+    unlockAudio();
+    // every filter that browsers add by default (echo cancelling, noise suppression, automatic gain, voice
+    // isolation) is asked to be off, and two channels are asked for: the filters hide quiet sounds and
+    // mix a stereo microphone down to mono
+    micStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:{ideal:2},echoCancellation:false,noiseSuppression:false,autoGainControl:false,voiceIsolation:false}});
+    if(!ac)throw new Error('no audio');
+    if(ac.state==='suspended')ac.resume();
+    const tr=micStream.getAudioTracks&&micStream.getAudioTracks()[0],st=(tr&&tr.getSettings&&tr.getSettings())||{};
+    micCh=st.channelCount||1;
+    micInfo=(micCh>=2?'stereo':'mono')+' | filters: echo '+(st.echoCancellation?'ON':'off')+', noise '+(st.noiseSuppression?'ON':'off')+', gain '+(st.autoGainControl?'ON':'off');
+    const mkAn=()=>{const a=ac.createAnalyser();a.fftSize=2048;a.smoothingTimeConstant=0;a.minDecibels=-110;a.maxDecibels=-10;return a};   // no smoothing: it would hide claps
+    micSrc=ac.createMediaStreamSource(micStream);
+    micAn=mkAn();
+    micSrc.connect(micAn);                         // never connected to the speakers
+    if(micCh>=2&&ac.createChannelSplitter){        // left and right measured separately: where is the sound?
+      micSplit=ac.createChannelSplitter(2);
+      micAnL=mkAn();micAnR=mkAn();
+      micSrc.connect(micSplit);micSplit.connect(micAnL,0);micSplit.connect(micAnR,1);
+    }
+    const hz=ac.sampleRate/micAn.fftSize,top=micAn.frequencyBinCount-1;
+    micBins={};
+    for(const k in MIC_BANDS)micBins[k]=[Math.max(1,Math.round(MIC_BANDS[k][0]/hz)),Math.min(top,Math.round(MIC_BANDS[k][1]/hz))];
+    micFloor={low:null,voice:null,hm:null};micRel={low:0,voice:0,hm:0};micPrevHm=0;micVHist=[];micClaps=[];
+    micVoiceSince=micVoiceLast=0;micVoiceOn=false;micLoudSince=0;micSideDb=0;micCand=null;micStart=Date.now();
+    micOn=true;
+    micT=setInterval(micTick,25);                  // 25 ms steps: a clap lasts only a few of them
+    sig.last='microphone on ('+micInfo+')';snd('micon');setExp('wow',800);fxEvent('\u{1F3A4}',50,6);
+    say(micAnL?'Stereo mic':'Mic on');
+  }catch(e){
+    stopMic(true);
+    sig.last='microphone unavailable ('+((e&&e.name)||'error')+')';setExp('sad',1200);
+  }
+  micAsk=false;
+  if(menuBuilt&&menuOpen())refreshMenu();
+  return micOn;
+}
+function stopMic(quiet){
+  const was=micOn;
+  micOn=false;clearInterval(micT);micT=null;
+  try{if(micSrc)micSrc.disconnect()}catch(e){}
+  try{if(micSplit)micSplit.disconnect()}catch(e){}
+  try{if(micStream)micStream.getTracks().forEach(t=>t.stop())}catch(e){}
+  micSrc=micAn=micSplit=micAnL=micAnR=micStream=null;micCh=1;micSideDb=0;micVoiceOn=false;
+  if(was&&!quiet){sig.last='microphone off';snd('micoff');setExp('sleepy',900)}
+  if(menuBuilt&&menuOpen())refreshMenu();
+}
+function micTurn(){   // with a stereo microphone the eyes glance toward the louder side
+  if(!micAnL||Math.abs(micSideDb)<3||spinT||reduceMotion)return;
+  const x=(micSideDb>0?-1:1)*Math.min(1,Math.abs(micSideDb)/9)*(MIC_SWAP?-1:1);   // left louder = look left
+  lookScreen(x*.9,0);
+  setTimeout(()=>{if(!spinT&&!sig.padActive&&!sig.tiltActive&&!sig.typing)look(0,0)},1400);
+}
+const MIC_SND={'clap':'clap','double clap':'clap','finger snap':'snap','applause':'applause','bang':'bang'};
+/* ---- getting used to things: the more often the same kind of sound or movement comes, the less it cares.
+   Each kind has a level that grows with every reaction and falls by 1 every 30 s. Below 1: the full reaction.
+   From 1: a soft one (half as long, no emoji, caption or sound). From 2.5: it ignores it, and does not even wake up.
+   A calm personality gets used to things faster (x0.8), a lively one slower (x1.3). ---- */
+const USED_KIND={'clap':'clap','double clap':'clap','finger snap':'clap','applause':'clap','bang':'bang','too loud':'loud','voice':'voice','lights off':'light','lights on':'light','peekaboo':'light','person arrived':'person'};
+const used={};
+const usedLevel=f=>{const u=used[f];return u?Math.max(0,u.n-(Date.now()-u.at)/30000):0};
+function usedCheck(name){
+  const f=USED_KIND[name]||name,l=usedLevel(f),p=persona(),k=p==='calm'?.8:p==='lively'?1.3:1;
+  if(l>=2.5*k){sig.last='ignored '+name+' (used to it)';return 'ignore'}
+  used[f]={n:l+(name==='bang'?.5:1),at:Date.now()};
+  return l>=k?'soft':'full';
+}
+const usedText=()=>{const l=Object.keys(used).map(f=>[f,usedLevel(f)]).filter(x=>x[1]>=.3).map(x=>x[0]+' '+x[1].toFixed(1));return l.length?l.join(', '):'nothing yet'};
+function micReact(name,expr,ms,emoji,caption){
+  const g=usedCheck(name);
+  if(g==='ignore')return false;
+  if(g==='soft'){ms=Math.round(ms*.5);emoji=null;caption=null}
+  if(name==='applause'||name==='double clap')moodAdd(.04);
+  if(MIC_SND[name]&&g==='full')snd(MIC_SND[name]);
+  activity(name);infoTick();                       // a sound wakes it up (and hides the info screen right away)
+  sig.last=name;setExp(expr,ms);
+  if(emoji)fxEvent(emoji,50,6);
+  if(caption)say(caption);
+  micTurn();
+  return true;
+}
+function micTransient(kind,now){   // clap, snap or bang
+  micLastTrans=now;
+  micClaps=micClaps.filter(t=>now-t<2500);micClaps.push(now);
+  const n=micClaps.length;
+  if(kind==='bang')micReact('bang','scared',1200,'\u{1F4A5}','Whoa!');
+  else if(kind==='snap')micReact('finger snap','wink',900,'✨','Snap!');
+  else if(n>=4&&now-micLastApp>6000){micLastApp=now;if(micReact('applause','happy',2500,'\u{1F44F}','Bravo!'))rain('confetti',22)}
+  else if(n>=2)micReact('double clap','happy',1500,'\u{1F44F}','Clap!');
+  else micReact('clap','wow',700,'\u{1F44F}');
+}
+function micTick(){
+  if(!micOn||!micAn||!micBins)return;
+  if(document.hidden){micHid=true;return}          // nobody can see the face: no analysis while the page is hidden
+  const now=Date.now();
+  if(micHid){micHid=false;micStart=now;micFloor={low:null,voice:null,hm:null};micVHist=[];micCand=null}   // relearn the background on return
+  const lv=micBands(micAn),rel={};
+  for(const k in lv){                              // level above this band's background, in dB
+    const x=lv[k];
+    if(micFloor[k]===null)micFloor[k]=x;
+    micFloor[k]+=(x-micFloor[k])*(x<micFloor[k]?.2:.001);   // down fast, up very slowly
+    rel[k]=x-micFloor[k]+MIC_SENS;
+  }
+  const prevHm=micPrevHm;micRel=rel;micPrevHm=rel.hm;
+  if(now-micPeak.at>5000)micPeak={hm:0,onset:0,voice:0,at:now};   // peak hold: the highest values of the last 5 s, to calibrate with
+  micPeak.hm=Math.max(micPeak.hm,rel.hm);micPeak.onset=Math.max(micPeak.onset,rel.hm-prevHm);micPeak.voice=Math.max(micPeak.voice,rel.voice);
+  if(micAnL){                                      // louder side: positive = left
+    const a=micBands(micAnL),b=micBands(micAnR);
+    micSideDb=micSideDb*.5+(((a.voice+a.hm)-(b.voice+b.hm))/2)*.5;
+  }
+  if(now-micStart<1000)return;                     // the first second only learns the background
+  // voice: strong enough, in enough of the last 1.5 s, and varying like speech
+  micVHist.push(rel.voice);if(micVHist.length>60)micVHist.shift();
+  const n=micVHist.length;let hits=0,mean=0;
+  for(const v of micVHist){if(v>=MIC_VOICE_DB)hits++;mean+=v}
+  const rec=micVHist.slice(-30);                   // variation is judged on the last 0.75 s only, so a fan switching on is not a voice
+  mean=0;for(const v of rec)mean+=v;mean/=rec.length;let vs=0;for(const v of rec)vs+=(v-mean)*(v-mean);
+  micVoiceFrac=hits/n;micVoiceSd=Math.sqrt(vs/rec.length);
+  const wind=rel.low-rel.voice>=12;                // blowing on the microphone: mostly low frequencies
+  if(n>=30&&micVoiceFrac>=.45&&micVoiceSd>=2&&!wind){micVoiceLast=now;if(!micVoiceSince)micVoiceSince=now}
+  else if(now-micVoiceLast>500)micVoiceSince=0;
+  micVoiceOn=!!micVoiceSince&&now-micVoiceSince>=800;
+  // clap, snap, bang: the high-mid band jumps within one step (while someone talks, a bigger jump is needed)
+  // A clap or a snap is a jump in the high-mid band that is over again within 0.1 s. Speech, music, rubbing and a
+  // finger on the screen are not (they last, or they are mostly low frequencies), so a jump is only a candidate
+  // until it has died away.
+  if(micCand){
+    if(now-micCand.at<100){
+      micCand.hm=Math.max(micCand.hm,rel.hm);micCand.voice=Math.max(micCand.voice,rel.voice);
+      if(Math.abs(micSideDb)>Math.abs(micCand.side))micCand.side=micSideDb;   // the side is read at the loudest moment, not 0.1 s later
+      return;
+    }
+    const c=micCand;micCand=null;
+    if(rel.hm<=c.hm-8){
+      micSideDb=c.side;
+      const kind=c.hm>=MIC_BANG_DB?'bang':(c.hm-c.voice>=5?'snap':'clap');
+      micLastEvt={txt:kind+' (high-mid +'+Math.round(c.hm)+', jump +'+Math.round(c.onset)+', voice +'+Math.round(c.voice)+')',at:now};
+      micTransient(kind,now);
+      return;
+    }
+    micLastEvt={txt:'ignored: jump +'+Math.round(c.onset)+' did not die away (still +'+Math.round(rel.hm)+' after 0.1 s)',at:now};
+  }
+  // while somebody is talking (or just was), the 'p' and 't' of words look like small claps: a much bigger jump is needed
+  let talk=0;for(let i=Math.max(0,micVHist.length-24);i<micVHist.length;i++)if(micVHist[i]>=MIC_VOICE_DB)talk++;
+  const talking=micVoiceOn||talk>=4||now-micVoiceLast<1500;
+  const need=talking?MIC_ONSET_DB+12:MIC_ONSET_DB,onset=rel.hm-prevHm;
+  if(onset>=need&&rel.hm>=need+3&&now-micLastTrans>120){
+    if(wind||rel.low>=rel.hm)micLastEvt={txt:'ignored: jump +'+Math.round(onset)+' is mostly low frequencies (a blow or a thump)',at:now};
+    else{micCand={at:now,hm:rel.hm,voice:rel.voice,onset,side:micSideDb};return}
+  }
+  if(micVoiceOn&&now-micLastVoice>6000){micLastVoice=now;micLastEvt={txt:'voice (+'+Math.round(rel.voice)+' dB, '+Math.round(micVoiceFrac*100)+'%, varies '+micVoiceSd.toFixed(1)+')',at:now};micReact('voice heard','curious',1500,'\u{1F442}')}
+  // very loud for a second: squint
+  if(rel.voice>=48){
+    if(!micLoudSince)micLoudSince=now;
+    if(now-micLoudSince>1500&&now-micLastLoud>4000){micLastLoud=now;micReact('too loud','squint',1500,'\u{1F50A}')}
+  }else micLoudSince=0;
+}
+
+/* ====== Camera (optional: only the Cam button in the menu asks for it) ======
+   The camera is used as a motion and light sensor. Every frame is shrunk to a tiny picture, read as numbers
+   and thrown away: nothing is shown on screen, recorded, stored or sent anywhere, and the video element
+   stays hidden. 8 times a second the frame is compared with the one before it:
+   - Movement in front of it: the eyes follow it (where the changed pixels are, or the face when the browser
+     Someone arriving after 30 quiet seconds (CAM_CALM_MS) = a greeting, and it wakes up.
+   - The room suddenly gets dark: it gets sleepy. Suddenly bright: it squints. A hand over the camera and
+     away again within 6 seconds = peekaboo.
+   The browser shows its own camera indicator while this is on, and it stays off after a reload until the
+   button is pressed again. The picture is mirrored like a mirror: someone to your right makes the eyes look
+   to the right of the screen (?camswap=1 flips it). */
+const CAM_SWAP=Q.get('camswap')==='1';
+const CAM_W=160,CAM_H=120;
+let camOn=false,camAsk=false,camStream=null,camVideo=null,camCanvas=null,camCtx=null,camT=null;
+let camWhy='-',camPrev=null,camBright=0,camSlow=null,camMotion=0,camCx=.5,camCy=.5,camInfo='';
+let camWakeAt=0,camRunN=0,camRunStart=0,camRunLast=0,camRunCalm=0,camLastHi=0;
+let camLastMotion=0,camLastLook=0,camFollowUntil=0,camLastReact=0,camLightAt=0,camDarkAt=0;
+async function startCam(){
+  if(camOn||camAsk)return camOn;
+  camAsk=true;
+  try{
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('unsupported');
+    camStream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'user',width:{ideal:CAM_W},height:{ideal:CAM_H},frameRate:{ideal:10}}});
+    camVideo=document.createElement('video');
+    camVideo.setAttribute('playsinline','');camVideo.muted=true;camVideo.autoplay=true;
+    ['position:fixed','left:0','top:0','width:1px','height:1px','opacity:0','pointer-events:none'].forEach(d=>{const k=d.split(':');camVideo.style.setProperty(k[0],k[1])});
+    camVideo.srcObject=camStream;
+    document.body.appendChild(camVideo);
+    await camVideo.play();
+    camCanvas=document.createElement('canvas');camCanvas.width=CAM_W;camCanvas.height=CAM_H;
+    camCtx=camCanvas.getContext('2d',{willReadFrequently:true});
+    if(!camCtx)throw new Error('no canvas');
+    camPrev=null;camSlow=null;camMotion=0;
+    camRunN=0;camRunLast=0;camRunCalm=0;camLastMotion=Date.now();camLightAt=0;camDarkAt=0;camLastReact=0;camFollowUntil=0;
+    camInfo='motion and light';
+    camOn=true;camT=setInterval(camTick,120);
+    sig.last='camera on ('+camInfo+')';snd('camon');setExp('wow',800);fxEvent('\u{1F4F7}',50,6);say('Camera on');
+  }catch(e){
+    stopCam(true);
+    sig.last='camera unavailable ('+((e&&e.name)||'error')+')';setExp('sad',1200);
+  }
+  camAsk=false;
+  if(menuBuilt&&menuOpen())refreshMenu();
+  return camOn;
+}
+function stopCam(quiet){
+  const was=camOn;
+  camOn=false;clearInterval(camT);camT=null;
+  try{if(camStream)camStream.getTracks().forEach(t=>t.stop())}catch(e){}
+  try{if(camVideo){camVideo.srcObject=null;if(camVideo.parentNode)camVideo.parentNode.removeChild(camVideo)}}catch(e){}
+  camStream=camVideo=camCanvas=camCtx=camPrev=null;camBright=camMotion=0;
+  if(camFollowUntil&&!spinT)look(0,0);
+  camFollowUntil=0;
+  if(was&&!quiet){sig.last='camera off';snd('camoff');setExp('sleepy',900)}
+  if(menuBuilt&&menuOpen())refreshMenu();
+}
+const CAM_SND={'lights off':'lightsoff','lights on':'lightson','peekaboo':'peekaboo','person arrived':'arrive'};
+function camReact(name,expr,ms,emoji,caption){
+  const g=usedCheck(name);
+  if(g==='ignore')return;
+  if(g==='soft'){ms=Math.round(ms*.5);emoji=null;caption=null}
+  if(name==='person arrived')moodAdd(.05);
+  if(CAM_SND[name]&&g==='full')snd(CAM_SND[name]);
+  camLastReact=Date.now();
+  activity(name);infoTick();                       // it wakes up (and hides the info screen right away)
+  sig.last=name;setExp(expr,ms);
+  if(emoji)fxEvent(emoji,50,6);
+  if(caption)say(caption);
+}
+function camTick(){
+  if(!camOn||!camVideo||!camCtx||camVideo.readyState<2)return;
+  const now=Date.now(),cols=CAM_W/2,rows=CAM_H/2;
+  if(document.hidden){camPrev=null;return}        // nobody can see the face: no work, and no false movement on return
+  camCtx.drawImage(camVideo,0,0,CAM_W,CAM_H);
+  const img=camCtx.getImageData(0,0,CAM_W,CAM_H).data,cur=new Uint8Array(cols*rows);
+  let sum=0;
+  for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){   // every second pixel, as brightness
+    const i=((y*2)*CAM_W+x*2)*4,g=(img[i]*3+img[i+1]*6+img[i+2])/10;
+    cur[y*cols+x]=g;sum+=g;
+  }
+  const bright=sum/(cols*rows);camBright=bright;
+  let n=0,sx=0,sy=0;
+  // always compared with a picture that is at least 0.3 s old, so slow and fast checking see the same movement
+  let ref=null;
+  if(camPrev)for(let i=camPrev.length-1;i>=0;i--)if(now-camPrev[i].t>=300){ref=camPrev[i].f;break}
+  if(ref){
+    for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
+      if(Math.abs(cur[y*cols+x]-ref[y*cols+x])>CAM_DIFF){n++;sx+=x;sy+=y}
+    }
+  }
+  if(!camPrev)camPrev=[];
+  camPrev.push({t:now,f:cur});
+  while(camPrev.length>2&&now-camPrev[1].t>=300)camPrev.shift();   // keep the newest picture that is old enough, and the newer ones
+  const frac=n/(cols*rows);camMotion=frac;
+  // light: compared with a slow average, so the daylight changing during the day does not count
+  if(camSlow===null)camSlow=bright;
+  let lightEvent=false;
+  if(now-camLightAt>4000&&camSlow>40&&bright<camSlow*CAM_DARK){        // suddenly dark (lights off, or a hand over the camera)
+    lightEvent=true;camLightAt=camDarkAt=now;camSlow=bright;
+    camReact('lights off','sleepy',4000,'\u{1F319}','Lights off');
+  }else if(now-camLightAt>500&&bright>camSlow*CAM_LIGHT&&bright-camSlow>40){   // suddenly bright (also right after a dark event: peekaboo)
+    lightEvent=true;const peek=now-camDarkAt<6000;camLightAt=now;camSlow=bright;
+    if(peek)camReact('peekaboo','happy',1800,'\u{1F648}','Peekaboo!');
+    else camReact('lights on','squint',1800,'☀️','Too bright');
+  }
+  if(!lightEvent)camSlow=camSlow*.975+bright*.025;
+  if(lightEvent)return;
+  // movement: the eyes follow it
+  const canMove=!spinT&&!covered&&!sig.typing&&!sig.padActive&&!reduceMotion&&!document.hidden;   // tilt does not block it: while someone moves, the camera decides where the eyes look
+  // for the debug screen: why the eyes would not follow right now
+  camWhy=frac<=CAM_MOTION?'too little movement ('+(frac*100).toFixed(1)+'% < '+CAM_MOTION*100+'%)':frac>=.7?'too much movement (whole picture, '+Math.round(frac*100)+'%)':canMove?'following':spinT?'blocked: spinning':covered?'blocked: covered':sig.typing?'blocked: typing':sig.padActive?'blocked: gamepad':reduceMotion?'blocked: reduced motion':'blocked';
+  if(frac>CAM_MOTION&&frac<.7){
+    camCx=sx/n/cols;camCy=sy/n/rows;
+    // arriving = a quiet room, then movement of some size that lasts: not a flicker, a shadow or sensor noise
+    if(frac>=CAM_ARRIVE){
+      if(now-camRunLast>700){camRunN=0;camRunStart=now;camRunCalm=now-camLastMotion}   // a new movement: how quiet was it before?
+      camRunN++;camRunLast=now;
+      if(camRunN>=4&&now-camRunStart>=600&&camRunCalm>CAM_CALM_MS&&now-camLastHi>60000&&now-camLastReact>3000){
+        camLastHi=now;camRunCalm=0;camReact('person arrived','happy',1500,'\u{1F44B}','Hi!');
+      }
+    }
+    if(camRunLast===now&&camRunN>=4&&now-camRunStart>=600&&now-camWakeAt>5000){camWakeAt=now;activity('camera movement');infoTick()}   // someone moving in front of it counts as company: wakes it and resets the idle timer
+    camLastMotion=now;
+    if(canMove&&now-camLastLook>150){
+      let tx=(.5-camCx)*2,ty=(camCy-.5)*2;
+      if(CAM_SWAP)tx=-tx;
+      lookScreen(Math.max(-1,Math.min(1,tx))*.9,Math.max(-1,Math.min(1,ty))*.7);
+      camLastLook=now;camFollowUntil=now+1500;
+    }
+  }
+  if(camFollowUntil&&now>camFollowUntil){camFollowUntil=0;if(canMove){if(sig.tiltActive)look(lastTx*1.2,lastTy*1.2);else look(0,0)}}   // back to the tilt gaze, or to the center
+}
+
+/* ====== Debug HUD (the Debug button in the menu, or ?debug=1) ====== */
+function updateHud(){
+  if(!debug)return;
+  const c=navigator.connection;
+  let b='n/a';
+  if(sig.bat){
+    b=Math.round(sig.bat.level*100)+'%'+(sig.bat.charging?' (charging)':'');
+    const t=sig.bat.charging?sig.bat.chargingTime:sig.bat.dischargingTime;
+    if(t>0&&isFinite(t))b+=', '+Math.round(t/60)+' min '+(sig.bat.charging?'to full':'left');
+  }
+  const net=c?[c.effectiveType,c.downlink!=null?c.downlink+' Mbps':null,c.rtt!=null?c.rtt+' ms':null,c.saveData?'save-data':null].filter(Boolean).join(', '):'';
+  const pm=performance.memory;
+  const mem=pm?Math.round(pm.usedJSHeapSize/1048576)+' MB'+(sig.mem!==null?' ('+Math.round(sig.mem*100)+'%)':''):'n/a';
+  const sp=specialToday(),mo=moon(),hj=hijri();
+  const rows=[
+    ['expression',cur+(override?' *':'')],
+    ['time',new Date().toTimeString().slice(0,5)+(isNight()?' (night)':'')],
+    ['date',new Date().toLocaleDateString('en-US',{weekday:'short',day:'numeric',month:'short'})+(sp?' - '+sp:'')+(fridayEve()?' (friday evening)':'')+(mondayMorning()?' (monday morning)':'')],
+    ['moon',mo.name+' ('+mo.lit+'%)'],
+    ['season',season()||'none'],
+    ['hijri',hj?hj.d+'/'+hj.m+'/'+hj.y+(isRamadan()?' (Ramadan)':''):'n/a'],
+    ['idle',Math.round(idle())+'s'],
+    ['typing',sig.typeRate.toFixed(1)+' keys/s'+(sig.typing?' *':'')],
+    ['cursor',Math.round(sig.speed)+' px/s | wiggle '+wiggles.length+'/'+WIGGLE_REVERSALS],
+    ['pointer',sig.pointer+' | '+pointers.size+' down'+(covered?' | covered':'')],
+    ['window',(window.screenX||0)+','+(window.screenY||0)+' | '+Math.round(sig.winSpeed)+' px/s'],
+    ['fps/mem',Math.round(sig.fps)+' fps | loop +'+Math.round(sig.loopLag)+' ms | '+mem+(sig.lag?' (lag)':'')],
+    ['battery',b],
+    ['online',(navigator.onLine?'yes':'no')+(net?' ('+net+')':'')],
+    ['screen',innerWidth+'x'+innerHeight+' '+(innerWidth>=innerHeight?'landscape':'portrait')+' @'+devicePixelRatio+'x | face rotated '+turn*90+' deg'],
+    ['tab',(document.hidden?'hidden':'visible')+' | focus '+(sig.focused?'yes':'no')],
+    ['theme',(mqDark.matches?'dark':'light')+' | reduced-motion '+(reduceMotion?'yes':'no')],
+    ['display',(mqStandalone.matches?'standalone':'browser')+' | contrast '+(mqContrast.matches?'more':'normal')+(mqForced.matches?' | forced colors':'')+(mqData.matches?' | reduced data':'')],
+    ['input',(mqHover.matches?'mouse available':'no mouse')+' | '+(mqCoarse.matches?'coarse':'fine')+' pointer'],
+    ['tabs',bc?peers.size+' other tab(s)':'n/a'],
+    ['audio',(prefs.sound?'sound on':'sound off')+' ('+(ac?ac.state:'locked')+')'],
+    ['language',navigator.language+' | '+tzNow],
+    ['device',(navigator.hardwareConcurrency||'?')+' cores | '+(navigator.deviceMemory?navigator.deviceMemory+' GB':'n/a')],
+    ['storage',sig.storage!==null?(Math.round(sig.storage*1000)/10)+'% used'+(sig.storageFull?' (full)':''):'n/a'],
+    ['used to',usedText()],
+    ['memory','visit #'+mind.n+(session.prev?' (last '+ago(Date.now()-session.prev)+' ago)':' (first)')+' | streak '+mind.streak+' | day '+daysTogether()+' | pets '+mind.pets+' | together '+Math.floor(mind.mins/60)+' h '+mind.mins%60+' min | usual hours '+usualHours()+' | best streak '+(mind.bestStreak||1)+' | longest away '+(mind.longAway||0)+' d | this visit '+(habit||'normal')+' | favorites '+topExp()+' | mood '+moodNow().toFixed(2)+' | personality '+(persona()||'not clear yet')+' | bond '+bond().toFixed(2)+' | awake x'+habitK()],
+    ['motion',sig.motion+' | permission '+motionPerm+' | secure page '+(window.isSecureContext?'yes':'NO')],
+    ['tilt',sig.motion==='ok'?'x '+sig.tilt.x.toFixed(2)+' y '+sig.tilt.y.toFixed(2)+' | g '+sig.g.toFixed(1)+(sig.flat?' (flat)':'')+(sig.flipped?' (upside down)':''):'n/a'],
+    ['mic',micOn?'above background (dB): low '+Math.round(micRel.low)+' voice '+Math.round(micRel.voice)+' high-mid '+Math.round(micRel.hm):'off'],
+    ['',micOn?'voice '+Math.round(micVoiceFrac*100)+'% of 1.5 s, varies '+micVoiceSd.toFixed(1)+(micVoiceOn?' = VOICE':'')+' | last: '+micLastEvt.txt+' '+ago(Date.now()-micLastEvt.at)+' ago':''],
+    ['',micOn?'peak of the last 5 s: high-mid +'+Math.round(micPeak.hm)+', jump +'+Math.round(micPeak.onset)+', voice +'+Math.round(micPeak.voice):''],
+    ['',micOn?'limits: clap jump '+MIC_ONSET_DB+' dB (+12 while talking), voice '+MIC_VOICE_DB+' dB for 45%, sensitivity '+(MIC_SENS>=0?'+':'')+MIC_SENS+' dB':''],
+    ['',micOn?micInfo+(micAnL?' | side '+micSideDb.toFixed(1)+' dB (+ = left)':''):''],
+    ['camera',camOn?'on, light '+Math.round(camBright)+' | motion '+Math.round(camMotion*100)+'% | eyes: '+camWhy+' | '+camInfo:'off'],
+    ['compass',sig.heading!==null?Math.round(sig.heading)+' deg':'n/a'],
+    ['gamepad',sig.pads?sig.pads+' connected'+(sig.padActive?' (stick)':''):'none'],
+    ['signal',sig.last],
+    ['keys','escape menu | arrows look | enter nod | hold space palm'],
+    ['touch','two-finger tap menu | double tap fullscreen | twist rotate'],
+    ['','palm on screen = peekaboo | max 2 fingers'],
+    ['mouse','right click menu | middle click wink | back/forward glance'],
+    ['','ctrl+wheel or trackpad pinch: wow / squint']
+  ];
+  renderHud(rows.map(r=>r[0].padEnd(10)+' : '+r[1]));
+}
+
+/* Lay the rows out in as many columns as needed (up to 4), then scale the whole panel down if it is
+   still bigger than the screen, so nothing is ever cut off. Called on every update and on resize. */
+const hudCols=[];
+function renderHud(lines){
+  const availH=innerHeight-14,availW=innerWidth-16,lineH=14;
+  let cols=1;
+  while(cols<4&&Math.ceil(lines.length/cols)*lineH>availH)cols++;
+  while(hudCols.length<cols){const p=document.createElement('pre');hudEl.appendChild(p);hudCols.push(p)}
+  while(hudCols.length>cols)hudEl.removeChild(hudCols.pop());
+  const per=Math.ceil(lines.length/cols);
+  hudCols.forEach((p,i)=>{p.textContent=lines.slice(i*per,(i+1)*per).join('\n')});
+  const w=hudEl.offsetWidth||1,h=hudEl.offsetHeight||1;   // layout size, not affected by the scale below
+  const k=Math.min(1,availW/w,availH/h);
+  hudEl.style.transform=k<.999?'scale('+k.toFixed(3)+')':'none';
+}
+addEventListener('resize',()=>{if(debug)updateHud()});
+
+/* ====== Main loop & startup ====== */
+setInterval(()=>{tickSignals();if(!override)show(baseExp());updateHud()},500);
+
+paint('sleep');cur='sleep';                       // start with eyes closed
+function startUp(){
+  const h=hour(),away=session.prev?Date.now()-session.prev:0;
+  let boot='wow',ms=1500;
+  if(h>=5&&h<10)boot='happy';
+  const milestone=session.fresh&&[7,30,100,365].includes(mind.streak);   // streak milestones
+  const anniv=session.fresh&&isAnniversary();
+  if(specialToday()||away>864e5||milestone||anniv){boot='happy';ms=3500}   // special date / been away / milestone
+  const missed=away>2592e5&&bond()>=.2;     // friends are sad first when you were away 3 days or more, then happy to see you
+  if(missed){boot='sad';ms=1300}
+  setTimeout(()=>setExp(boot,ms),600);
+  if(missed)setTimeout(()=>setExp('happy',2200),2000);
+  setTimeout(()=>{
+    if(milestone)say(mind.streak+' day streak!',3000);
+    else if(anniv){const y=yearsTogether();say(y+(y===1?' year':' years')+' together!',3500);rain('confetti',22)}
+    else greet(away);
+  },1100);
+}
+// the menu is the first thing you see: it blocks the face, and the greeting plays when it closes
+let bootPending=true;
+openMenu(true);
+setTimeout(eyesBlink,3000);
+setTimeout(glance,3500);
+setTimeout(celebrate,45000);
+setTimeout(daydreamLoop,30000);
+setTimeout(dreamLoop,20000);
+setTimeout(fidgetLoop,40000);
+lockScreen();
+document.body.classList.add('hide-cursor');
+if(Q.get('debug')==='1')toggleDebug();
+
+/* Public API: used from the console now, from the ESP32 later */
+window.face={
+  set:(n,ms=1500)=>setExp(n,ms,true),
+  look,
+  rotate,
+  menu:openMenu,
+  mic:on=>on===false?stopMic():startMic(),
+  cam:on=>on===false?stopCam():startCam(),
+  fidget:k=>fidget(k||'yawn',true),   // preview: 'yawn', 'sneeze' or 'stretch'
+  daydream:()=>daydream(true),   // preview a daydream right now
+  dream:()=>dream(true),         // preview a dream right now
+  setPref,
+  get prefs(){return Object.assign({},prefs)},
+  onChange:f=>hooks.push(f),
+  expressions:Object.keys(EXP),
+  get state(){return{expr:cur,signals:sig,idle:idle()}}
+};
+})();
+</script>
+</body>
+</html>
